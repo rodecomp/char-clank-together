@@ -1118,14 +1118,16 @@ export function createApp(ctx) {
     if (kind !== 'function' && pe.isCode(addr) && !pe.isWritable(addr) && kind !== 'string') throw new HttpError(400, `${kind} symbols cannot be in a code section`);
     const name = body.name ? String(body.name).slice(0, 200) : null;
     const v = store.currentVersion();
-    const r = store.tx(() => store.ensureSymbol({ kind, versionId: v.id, addr, name, userId: user.id }));
-    if (r.created) {
-      store.event('symbol_created', user.id, { id: r.symbol.id, addr });
-      if (kind === 'function') tasks.generate();
-    } else if (r.symbol.kind !== kind) {
+    const r = store.tx(() => {
+      const made = store.ensureSymbol({ kind, versionId: v.id, addr, name, userId: user.id });
+      if (!made.created) return made;
+      store.event('symbol_created', user.id, { id: made.symbol.id, addr });
+      return kind === 'function' ? { ...made, work: tasks.createForRegistrar(user, made.symbol.id) } : made;
+    });
+    if (!r.created && r.symbol.kind !== kind) {
       throw new HttpError(409, `0x${hex(addr)} is already ${r.symbol.id} (${r.symbol.kind})`);
     }
-    return { id: r.symbol.id, kind: r.symbol.kind, created: r.created, annotation: `// ${{ function: 'FUNCTION', global: 'GLOBAL', vtable: 'VTABLE', string: 'STRING' }[kind]}: ${r.symbol.id}` };
+    return { id: r.symbol.id, kind: r.symbol.kind, created: r.created, annotation: `// ${{ function: 'FUNCTION', global: 'GLOBAL', vtable: 'VTABLE', string: 'STRING' }[kind]}: ${r.symbol.id}`, ...r.work };
   });
 
   // Evidence-backed metadata corrections never change stable IDs or function match/review state.

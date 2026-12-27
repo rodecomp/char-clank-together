@@ -121,7 +121,7 @@ const TOOLS = [
   },
   {
     name: 'td_new_symbol',
-    description: 'Get a stable ID for a global, vtable, string or function that is not in the database yet. Annotate it in source with the returned annotation line. Never write addresses into source.',
+    description: 'Get a stable ID for a global, vtable, string or function that is not in the database yet. Annotate it in source with the returned annotation line. Never write addresses into source. A new function is leased to you at once (task, leaseExpires) unless you already hold the maximum; release the task if you do not port it.',
     inputSchema: { type: 'object', properties: { kind: { type: 'string', enum: ['global', 'vtable', 'string', 'function'] }, addr: str('hex address in the current target version'), name: str('suggested name') }, required: ['kind', 'addr'] },
     run: async (ws, a) => {
       const r = await ops.api(ws).post('/api/symbols', a);

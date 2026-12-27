@@ -43,6 +43,11 @@ export class Tasks {
 
   /** Creates a task for every non-library function in the current version that lacks one. */
   generate() {
+    return this.store.tx(() => this.insertMissing());
+  }
+
+  /** generate() for a caller that already holds a transaction. */
+  insertMissing() {
     const v = this.store.currentVersion();
     if (!v) return 0;
     const rows = this.store.all(
@@ -53,12 +58,26 @@ export class Tasks {
       v.id,
     );
     const matched = new Set(this.store.all(`SELECT symbol_id FROM func_status WHERE status = 'exact'`).map((r) => r.symbol_id));
-    this.store.tx(() => {
-      for (const r of rows) {
-        this.store.run('INSERT INTO tasks (symbol_id, state, difficulty, updated_at) VALUES (?, ?, ?, ?)', r.id, matched.has(r.id) ? 'done' : 'open', difficultyFor(r.size), now());
-      }
-    });
+    for (const r of rows) {
+      this.store.run('INSERT INTO tasks (symbol_id, state, difficulty, updated_at) VALUES (?, ?, ?, ?)', r.id, matched.has(r.id) ? 'done' : 'open', difficultyFor(r.size), now());
+    }
     return rows.length;
+  }
+
+  /**
+   * Creates the task of a function `user` just registered, leased to them: nobody else is offered
+   * it before they submit. It stays open when they already hold as many as allowed. Runs in the
+   * caller's transaction, the one that creates the symbol.
+   */
+  createForRegistrar(user, symbolId) {
+    this.insertMissing();
+    const t = this.store.get('SELECT * FROM tasks WHERE symbol_id = ?', symbolId);
+    if (!t) return null;
+    if (t.state !== 'open' || this.leasesOf(user.id).length >= this.maxLeased) return { task: t.id, state: t.state };
+    const expires = now() + (this.config.leaseMinutes ?? 120) * 60_000;
+    this.store.run(`UPDATE tasks SET state = 'leased', lease_user = ?, lease_expires = ?, lease_started = ?, lease_base_commit = ?, updated_at = ? WHERE id = ?`, user.id, expires, now(), this.repo.head(), now(), t.id);
+    this.store.event('claim', user.id, { task: t.id });
+    return { task: t.id, state: 'leased', leaseExpires: expires };
   }
 
   list({ state, limit = 50, offset = 0, unit } = {}) {

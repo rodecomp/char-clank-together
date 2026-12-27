@@ -172,6 +172,40 @@ test('symbol allocation returns stable IDs', async () => {
   assert.equal((await call('POST', '/api/symbols', { kind: 'global', addr: '0x900000' }, token)).status, 400);
 });
 
+test('a newly registered function is leased to its registrar, unless they hold the maximum', async () => {
+  const token = await activeUser('registrar');
+  const user = ctx.accounts.byName('registrar');
+  const register = async (addr) => (await call('POST', '/api/symbols', { kind: 'function', addr: '0x' + addr.toString(16) }, token)).body;
+  const taskOf = (id) => ctx.store.get('SELECT * FROM tasks WHERE symbol_id = ?', id);
+  const max = ctx.config.maxLeasedTasks;
+  const made = [];
+  try {
+    ctx.config.maxLeasedTasks = 1;
+    const first = await register(FN_ADDR + 0x40);
+    made.push(first.id);
+    const t = taskOf(first.id);
+    assert.equal(first.created, true);
+    assert.deepEqual([first.task, first.state, first.leaseExpires], [t.id, 'leased', t.lease_expires]);
+    assert.deepEqual([t.state, t.lease_user, t.lease_base_commit], ['leased', user.id, ctx.repo.head()]);
+    assert.ok(t.lease_expires > now());
+
+    const again = await register(FN_ADDR + 0x40);
+    assert.deepEqual([again.id, again.created, again.task], [first.id, false, undefined], 'registering it again claims nothing');
+
+    const second = await register(FN_ADDR + 0x80);
+    made.push(second.id);
+    assert.equal(second.state, 'open', 'already at the maximum');
+    assert.deepEqual([taskOf(second.id).state, taskOf(second.id).lease_user], ['open', null]);
+  } finally {
+    ctx.config.maxLeasedTasks = max;
+    for (const id of made) {
+      ctx.store.run('DELETE FROM tasks WHERE symbol_id = ?', id);
+      ctx.store.run('DELETE FROM symbol_addresses WHERE symbol_id = ?', id);
+      ctx.store.run('DELETE FROM symbols WHERE id = ?', id);
+    }
+  }
+});
+
 test('review rules: no self review, approval moves to merge queue', async () => {
   const author = ctx.store.get(`SELECT id FROM users WHERE name = 'alice'`);
   const task = ctx.store.get(`SELECT * FROM tasks WHERE state = 'open' LIMIT 1`);
