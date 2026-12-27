@@ -1,5 +1,5 @@
 services:
   web:
-    image: rodecomp/server:vc1416-5defb45
+    image: rodecomp/server:gate-lease-1a774e1
   worker:
-    image: rodecomp/server:vc1416-5defb45
+    image: rodecomp/server:gate-lease-1a774e1
