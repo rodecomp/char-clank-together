@@ -152,6 +152,31 @@ test('a lengthArgument macro is rejected for a wrong or missing length, and a pl
   assert.equal(one('CRYPT_NAME(11, "DEVICENAME", 0xF7530137154D8FE5ULL);', cryptName), 1, 'length given to a plain rule');
 });
 
+test('an encoded literal may carry a type or variable name after its key, nothing else', () => {
+  const one = (src) => freeTextErrors(src, null, inEncodedExe, null, cryptName).length;
+  assert.equal(one('CRYPT_NAME("DEVICENAME", 0xF7530137154D8FE5ULL, char);'), 0);
+  assert.equal(one('CRYPT_NAME("DEVICENAME", 0xF7530137154D8FE5ULL, std::uint8_t);'), 0);
+  assert.equal(one('CRYPT_NAME("DEVICENAMF", 0xF7530137154D8FE5ULL, char);'), 1, 'invented text');
+  assert.equal(one('CRYPT_NAME("DEVICENAME", 0x0BEB63A5C905B3A7ULL, char);'), 1, 'another key');
+  assert.equal(one('CRYPT_NAME("DEVICENAME", 0xF7530137154D8FE5ULL, f(x));'), 1, 'an expression');
+  assert.equal(one('CRYPT_NAME("DEVICENAME", 0xF7530137154D8FE5ULL, char, 1);'), 1, 'a fourth argument');
+});
+
+test('an added literal is judged itself, not the untouched copy of it below', () => {
+  const old = 'auto a = UNDECLARED("DEVICENAME", 0x1234ULL);\n';
+  const good = 'auto n = CRYPT_NAME("DEVICENAME", 0xF7530137154D8FE5ULL);\n';
+  const bad = 'auto n = CRYPT_NAME("DEVICENAME", 0x0BEB63A5C905B3A7ULL);\n';
+  const lines = (next, base) => freeTextErrors(next, base, inEncodedExe, null, cryptName).map((e) => e.line);
+  assert.deepEqual(lines(good + old, old), [], 'added above');
+  assert.deepEqual(lines(old + good, old), [], 'added below');
+  assert.deepEqual(lines(bad + old, old), [1], 'the added line is named');
+  assert.deepEqual(lines(bad + good, good), [1], 'a proven copy on main does not cover an unproven one');
+  assert.deepEqual(lines(good + bad, old), [], 'rewritten: main covers the one the original does not prove');
+
+  const across = (files, baseFiles) => freeTextErrorsAcross(files, '', inEncodedExe, { baseFiles, encoded: cryptName });
+  assert.deepEqual(across({ 'a.cpp': bad, 'b.cpp': old }, { 'a.cpp': '', 'b.cpp': old }).map((e) => `${e.file}:${e.line}`), ['a.cpp:1'], 'also when the untouched copy is in a later file');
+});
+
 test('encodedLiterals rules are validated', () => {
   assert.throws(() => encodedLiteralRules([{ macro: 'X', kind: 'rot13' }]), /unknown kind/);
   assert.throws(() => encodedLiteralRules([{ macro: 'a b', kind: 'xor-repeating-key' }]), /invalid macro/);

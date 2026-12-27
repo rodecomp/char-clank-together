@@ -116,6 +116,7 @@ export function scanText(src, executionCharset = null) {
     line: l.line,
     include: l.include,
     linkage: l.linkage,
+    macro: l.call,
     call: l.call === null ? null : callWithKey(l.call, src.slice(l.end, l.end + 80), l.length),
   }));
   return { comments, strings };
@@ -131,8 +132,9 @@ function lastCodeEnd(src, at) {
 // `NAME(` right before a literal: the literal is the first argument of that call or macro; or
 // `NAME(<decimal length>, ` for a macro that takes the encoded length first (lengthArgument rules).
 const CALL_OPEN_RE = /\b([A-Za-z_]\w*)\s*\(\s*(?:([1-9]\d{0,4})\s*,\s*)?$/;
-// `, <integer literal>)` right after it: the second and last argument, a constant key.
-const CALL_KEY_RE = /^\s*,\s*(0[xX][0-9A-Fa-f]+|[1-9]\d*|0)(?:[uU](?:ll|LL|l|L)?|(?:ll|LL|l|L)[uU]?)?\s*\)/;
+// `, <integer literal>)` right after it: the second argument, a constant key. One more argument may
+// follow, a plain name: the element type or variable of MACRO("text", key, std::uint8_t).
+const CALL_KEY_RE = /^\s*,\s*(0[xX][0-9A-Fa-f]+|[1-9]\d*|0)(?:[uU](?:ll|LL|l|L)?|(?:ll|LL|l|L)[uU]?)?\s*(?:,\s*(?:::)?[A-Za-z_]\w*(?:::[A-Za-z_]\w*)*\s*)?\)/;
 
 function callWithKey(name, after, length = null) {
   const m = CALL_KEY_RE.exec(after);
@@ -144,8 +146,9 @@ function callWithKey(name, after, length = null) {
  *   "encodedLiterals": [{ "macro": "CRYPT_NAME", "kind": "xor-repeating-key", "keyBytes": 8, "includeTerminator": true }]
  * With "lengthArgument": true the macro is written MACRO(<length>, "text", key), the length being the
  * encoded size (an array initializer macro needs it, the preprocessor cannot count a literal).
- * A literal written as MACRO("text", key) is accepted when its encoded bytes and the key occur in
- * the original, which proves the text is the original's as much as a plain match does.
+ * A literal written as MACRO("text", key) or MACRO("text", key, name) is accepted when its encoded
+ * bytes and the key occur in the original, which proves the text is the original's as much as a
+ * plain match does.
  */
 const ENCODINGS = {
   'xor-repeating-key': (bytes, key, rule) => {
@@ -367,7 +370,7 @@ export function executionCharset(cflags) {
  * @returns {{line: number, message: string}[]}  the messages never repeat the text itself
  */
 export function freeTextErrors(text, baseText, inOriginal, charset = null, encoded = new Map()) {
-  return checkText(scanText(text, charset), baseText === null ? { comments: [], strings: [] } : scanText(baseText, charset), inOriginal, encoded);
+  return freeTextErrorsAcross({ '': text }, '', inOriginal, { charsetForFile: () => charset, baseFiles: { '': baseText }, encoded }).map(({ line, message }) => ({ line, message }));
 }
 
 /**
@@ -378,11 +381,23 @@ export function freeTextErrors(text, baseText, inOriginal, charset = null, encod
 export function freeTextErrorsAcross(files, pooledBase, inOriginal, { charsetForFile = () => null, baseFiles = null, encoded = new Map(), vmLiterals = new Set(), vendored = {}, comparedInCode = () => false } = {}) {
   const bases = baseFiles ? Object.entries(baseFiles).filter(([, text]) => text !== null).map(([file, text]) => scanText(text, charsetForFile(file))) : [scanText(pooledBase)];
   const pool = { comments: counts(bases.flatMap((base) => base.comments.map((c) => c.text.trim()))), strings: counts(bases.flatMap((base) => base.strings.map(stringKey))) };
+  const uses = counts(bases.flatMap((base) => base.strings.map(useKey)));
+  const scans = Object.entries(files)
+    .filter(([, text]) => typeof text === 'string')
+    .map(([file, text]) => ({ file, now: scanText(text, charsetForFile(file)), pinned: isPinnedVendored(file, text, vendored) }));
+  // Literals written exactly as on the base claim their occurrence first, in every file, so that
+  // one added above them is judged itself instead of the untouched one below.
+  const kept = new Set();
+  for (const { now, pinned } of scans) {
+    for (const s of pinned ? [] : now.strings) {
+      if (!take(uses, useKey(s))) continue;
+      take(pool.strings, stringKey(s));
+      kept.add(s);
+    }
+  }
   const errors = [];
-  for (const [file, text] of Object.entries(files)) {
-    if (typeof text !== 'string') continue;
-    const pinned = isPinnedVendored(file, text, vendored);
-    for (const e of checkText(scanText(text, charsetForFile(file)), pool, inOriginal, encoded, vmLiterals, pinned, comparedInCode)) errors.push({ file, ...e });
+  for (const { file, now, pinned } of scans) {
+    for (const e of checkText(now, pool, kept, inOriginal, encoded, vmLiterals, pinned, comparedInCode)) errors.push({ file, ...e });
   }
   return errors;
 }
@@ -393,23 +408,24 @@ export function freeTextErrorsAcross(files, pooledBase, inOriginal, { charsetFor
 // lines (data/decomp.json vendored: { path: sha256 of the file without them }); its upstream
 // comments and strings stay, since no contributor wrote them.
 // comparedInCode: foldedCompareMatcher over the original's code, asked for narrow literals only.
-function checkText(now, base, inOriginal, encoded, vmLiterals = new Set(), vendored = false, comparedInCode = () => false) {
+// base: how often each comment and string of the base is still unclaimed; kept: the literals that
+// already claimed theirs.
+function checkText(now, base, kept, inOriginal, encoded, vmLiterals, vendored, comparedInCode) {
   const errors = [];
-  const baseComments = base.comments instanceof Map ? base.comments : counts(base.comments.map((c) => c.text.trim()));
   for (const c of now.comments) {
     const t = c.text.trim();
-    if (vendored || take(baseComments, t) || allowedComment(t)) continue;
+    if (vendored || take(base.comments, t) || allowedComment(t)) continue;
     errors.push({ line: c.line, message: 'comments are not allowed in submissions (only annotations like // FUNCTION: fn_00001 and offset markers like /* 0010 */); remove it' });
   }
 
-  const baseStrings = base.strings instanceof Map ? base.strings : counts(base.strings.map(stringKey));
   for (const s of vendored ? [] : now.strings) {
     if (s.pieces.some((piece) => piece === null)) {
       errors.push({ line: s.line, message: 'this string literal cannot be represented in the configured execution character set' });
       continue;
     }
-    if (take(baseStrings, stringKey(s))) continue;
+    if (kept.has(s)) continue;
     if (s.include !== null) {
+      if (take(base.strings, stringKey(s))) continue;
       if (!INCLUDE_PATH_RE.test(s.include) || s.include.startsWith('/')) {
         errors.push({ line: s.line, message: '#include paths may only use letters, digits and . _ / - and must be relative' });
       }
@@ -418,12 +434,17 @@ function checkText(now, base, inOriginal, encoded, vmLiterals = new Set(), vendo
     if (s.linkage && LINKAGE.has(s.text)) continue;
     const whole = Buffer.concat(s.pieces);
     if (inOriginal(whole) || (s.pieces.length > 1 && s.pieces.every((p) => inOriginal(p))) || inOriginalEncoded(s, encoded, inOriginal) || (!s.wide && (vmLiterals.has(s.text) || comparedInCode(whole)))) continue;
+    // Last, so that a literal the original proves leaves the base occurrence to one it does not.
+    if (take(base.strings, stringKey(s))) continue;
     errors.push({ line: s.line, message: "this string literal does not occur in the original executable; submissions may only use the original's strings" });
   }
   return errors;
 }
 
 const stringKey = (s) => `${s.wide ? 'L' : ''}${s.include !== null ? '#' : ''}${s.pieces.some((p) => p === null) ? `unencodable:${s.text}` : Buffer.concat(s.pieces).toString('hex')}`;
+
+// The literal together with the macro, key and length it is written with.
+const useKey = (s) => `${s.macro ?? ''}(${s.call ? `${s.call.length ?? ''},${s.call.key}` : ''})${stringKey(s)}`;
 
 function counts(list) {
   const m = new Map();
