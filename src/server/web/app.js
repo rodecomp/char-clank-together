@@ -2148,6 +2148,7 @@ api('/api/info')
     // The guide's workspace paths use the installer's default folder name.
     const folder = String(info.project ?? 'project').replace(/[^A-Za-z0-9_.-]/g, '-');
     for (const c of document.querySelectorAll('.ws-win, .ws-linux, #open-win, #open-linux')) c.textContent = c.textContent.replace('wowdecomp', folder);
+    $('mcp-name').textContent = info.mcpName;
     if (info.gitWeb) $('source-link').href = info.gitWeb;
     $('clone-cmd').textContent = `git clone ${info.git}`;
   })

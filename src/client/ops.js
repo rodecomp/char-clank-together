@@ -559,7 +559,7 @@ export async function toolchainInstall(ws, { log = console.log, smoke = smokeCom
   return {
     installed: installed[ws.project.toolchain].root,
     toolchains: installed,
-    env: toolchainEnv(ws.project.toolchain, installed),
+    env: toolchainEnv(ws.project, installed),
     runner: ws.config.runners[ws.project.toolchain].type,
     clSha256: ws.config.envDigest,
     matchesServer: !pinned || pinned === ws.config.envDigest,
@@ -572,14 +572,15 @@ export async function toolchainInstall(ws, { log = console.log, smoke = smokeCom
 
 /**
  * The variables standalone builds (rodecomp scripts/exe/build_exe.py, rodecomp-plugins build.py)
- * read to find the kits: RODECOMP_TOOLCHAIN for the default one, RODECOMP_<NAME>_TOOLCHAIN for each
+ * read to find the kits, with the project's toolchainEnvPrefix (RODECOMP unless configured):
+ * RODECOMP_TOOLCHAIN for the default one, RODECOMP_<NAME>_TOOLCHAIN for each
  * extra one, NAME being its name without the "ragnarok-" prefix, upper case, - as _ (ragnarok-vc90 ->
  * RODECOMP_VC90_TOOLCHAIN). Values are host paths.
  */
-export function toolchainEnv(defaultName, installed) {
+export function toolchainEnv({ toolchain: defaultName, toolchainEnvPrefix: prefix }, installed) {
   const env = {};
   for (const [name, { root }] of Object.entries(installed)) {
-    const key = name === defaultName ? 'RODECOMP_TOOLCHAIN' : `RODECOMP_${name.replace(/^ragnarok-/, '').toUpperCase().replace(/-/g, '_')}_TOOLCHAIN`;
+    const key = name === defaultName ? `${prefix}_TOOLCHAIN` : `${prefix}_${name.replace(/^ragnarok-/, '').toUpperCase().replace(/-/g, '_')}_TOOLCHAIN`;
     env[key] = root;
   }
   return env;

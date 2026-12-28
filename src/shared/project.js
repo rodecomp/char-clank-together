@@ -7,6 +7,11 @@ import { matchesAny } from './lint.js';
 
 export const DEFAULT_PROJECT = {
   name: 'decomp',
+  // Names on a contributor's machine; projects that can be installed side by side need different ones.
+  // mcpName: the MCP server registration (and, unless it is the default, td's own install folder).
+  mcpName: 'clank-together',
+  // toolchainEnvPrefix: <PREFIX>_TOOLCHAIN and <PREFIX>_<KIT>_TOOLCHAIN tell standalone builds where the kits are.
+  toolchainEnvPrefix: 'RODECOMP',
   sourceDirs: ['src'],
   includeDirs: ['include'],
   headerGlobs: ['include/**'],

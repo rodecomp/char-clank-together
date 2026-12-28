@@ -189,16 +189,17 @@ async function connect(dir) {
   const ws = Workspace.find(dir);
   const l = await launcher();
   const args = [...l.args, 'mcp', '--workspace', ws.dir];
+  const { mcpName } = ws.project;
   // Through the shell on Windows, "claude" finds the native claude.exe as well as an npm claude.cmd.
   const claudeCmd = 'claude';
   const shell = process.platform === 'win32';
   // Replace an earlier registration: it may point at another workspace or an older td.
-  spawnSync(claudeCmd, ['mcp', 'remove', '--scope', 'user', 'clank-together'], { encoding: 'utf8', shell });
-  const claude = spawnSync(claudeCmd, ['mcp', 'add', '--scope', 'user', 'clank-together', '--', l.command, ...args], { encoding: 'utf8', shell });
-  if (claude.status === 0) console.log('Claude Code: connected (MCP server "clank-together"). Start claude and ask it to read AGENTS.md and claim a task.');
+  spawnSync(claudeCmd, ['mcp', 'remove', '--scope', 'user', mcpName], { encoding: 'utf8', shell });
+  const claude = spawnSync(claudeCmd, ['mcp', 'add', '--scope', 'user', mcpName, '--', l.command, ...args], { encoding: 'utf8', shell });
+  if (claude.status === 0) console.log(`Claude Code: connected (MCP server "${mcpName}"). Start claude and ask it to read AGENTS.md and claim a task.`);
   else console.log('Claude Code: not found (install it, then run td connect again).');
   console.log(`\nOther MCP clients (Claude Desktop, Cursor, Windsurf, VS Code, Cline, Codex, Gemini CLI, ...): add this to their MCP server settings:
-${JSON.stringify({ mcpServers: { 'clank-together': { command: l.command, args } } }, null, 2)}
+${JSON.stringify({ mcpServers: { [mcpName]: { command: l.command, args } } }, null, 2)}
 
 Agents without MCP can run the td commands directly: td tasks, td claim, td check, td submit, td peer ...`);
 }
@@ -327,7 +328,7 @@ connect your AI with:  td connect --workspace "${ws.dir}"`);
         const installed = Object.fromEntries(Object.entries(ws.config.runners ?? {})
           .filter(([, r]) => r?.toolchainRoot && (r.type === 'native' || r.type === 'wine'))
           .map(([name, r]) => [name, { root: r.type === 'wine' ? r.toolchainRoot.replace(/^Z:/i, '').replace(/\\/g, '/') : r.toolchainRoot }]));
-        for (const [k, v] of Object.entries(ops.toolchainEnv(ws.project.toolchain, installed))) console.log(`${k}=${v}`);
+        for (const [k, v] of Object.entries(ops.toolchainEnv(ws.project, installed))) console.log(`${k}=${v}`);
         return;
       }
       throw new Error('usage: td toolchain install | td toolchain env');

@@ -10,6 +10,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import { DEFAULT_PROJECT } from '../shared/project.js';
 
 export function downloadsDir(config) {
   return path.join(config.dataDir, 'downloads');
@@ -75,10 +76,20 @@ const COMPILE_ONLY_PROMPT =
 const COMPILE_ONLY_LINES = COMPILE_ONLY_PROMPT.match(/.{1,76}(?:\s|$)/g).map((line) => line.trim());
 
 const slug = (name) => String(name ?? 'project').replace(/[^A-Za-z0-9_.-]/g, '-');
+const banner = (project) => [...slug(project.name).toUpperCase()].join(' ');
+
+/** The names an installation uses on the contributor's machine (see DEFAULT_PROJECT). */
+function localNames(project) {
+  const mcp = slug(project.mcpName);
+  // td updates itself from its project's server, so projects under other names keep their own copy.
+  const own = mcp !== DEFAULT_PROJECT.mcpName;
+  return { mcp, envPrefix: project.toolchainEnvPrefix, winBin: own ? `${mcp}\\bin` : 'bin', linuxBin: own ? `.local/share/clank/${mcp}/bin` : '.local/bin' };
+}
 
 export function installPs1(config, project) {
   const sha = checksums(config)['td-windows-x64.exe'];
   if (!sha) return null;
+  const { mcp, envPrefix, winBin } = localNames(project);
   return `# Clank Together installer for Windows. Usage (PowerShell, one line):
 #   irm ${config.publicUrl}/install.ps1 | iex
 # Installs or updates td (a single program, no Node.js needed), the ${project.name} workspace and
@@ -100,9 +111,9 @@ if (-not $token) {
   $token = (Read-Host '  API token (Enter to skip)').Trim()
 }
 $compileOnly = -not $token
-$bin = Join-Path $env:LOCALAPPDATA 'ClankTogether\\bin'
+$bin = Join-Path $env:LOCALAPPDATA 'ClankTogether\\${winBin}'
 New-Item -ItemType Directory -Force $bin | Out-Null
-$log = Join-Path ([IO.Path]::GetTempPath()) ('rodecomp-install-' + [guid]::NewGuid().ToString('N') + '.log')
+$log = Join-Path ([IO.Path]::GetTempPath()) ('${slug(project.name)}-install-' + [guid]::NewGuid().ToString('N') + '.log')
 $useColor = -not $env:NO_COLOR -and -not [Console]::IsOutputRedirected
 function Show-Line($text, $color = 'Cyan') {
   if ($useColor) { Write-Host $text -ForegroundColor $color } else { Write-Host $text }
@@ -125,7 +136,7 @@ function Run-Step($label, [string[]]$commandArgs, $program = $exe) {
 }
 Show-Line ''
 Show-Line '  ============================================================================' DarkGray
-Show-Line '   R O D E C O M P' Yellow
+Show-Line '   ${banner(project)}' Yellow
 Show-Line '   Ragnarok Online reconstruction  /  Contributor setup' White
 Show-Line '  ============================================================================' DarkGray
 Show-Line ''
@@ -205,13 +216,13 @@ if (-not $env:TD_TOOLCHAIN) {
   try { $compilerReady = Run-Step '[3/4] Install compiler' @('toolchain', 'install') }
   finally { Pop-Location }
 } else { Show-Line '  ✅ [3/4] Using supplied compiler' Green }
-# RODECOMP_TOOLCHAIN, RODECOMP_VC90_TOOLCHAIN, ...: where standalone builds (rodecomp, rodecomp-plugins
-# scripts/build.py) find the kits. Kept in the user environment and set for this session.
+# ${envPrefix}_TOOLCHAIN, ${envPrefix}_<KIT>_TOOLCHAIN, ...: where standalone builds find the kits.
+# Kept in the user environment and set for this session.
 if ($compilerReady -and -not $env:TD_TOOLCHAIN) {
   Push-Location $dir
   try { $kitLines = & $exe toolchain env 2>$null } finally { Pop-Location }
   foreach ($line in $kitLines) {
-    if ($line -match '^(RODECOMP_[A-Z0-9_]+)=(.+)$') {
+    if ($line -match '^(${envPrefix}_[A-Z0-9_]+)=(.+)$') {
       [Environment]::SetEnvironmentVariable($Matches[1], $Matches[2], 'User')
       Set-Item -Path "Env:$($Matches[1])" -Value $Matches[2]
       Show-Line "  ✅ $($Matches[1]) = $($Matches[2])" Green
@@ -222,8 +233,8 @@ $connectReady = Run-Step '[4/4] Configure AI connection' @('connect', '--workspa
 $codexPresent = [bool](Get-Command codex -ErrorAction SilentlyContinue)
 $codexReady = $false
 if ($codexPresent) {
-  try { & codex mcp remove clank-together *> $null } catch {}
-  $codexReady = Run-Step 'Register Codex MCP' @('mcp', 'add', 'clank-together', '--', $exe, 'mcp', '--workspace', $dir) 'codex'
+  try { & codex mcp remove ${mcp} *> $null } catch {}
+  $codexReady = Run-Step 'Register Codex MCP' @('mcp', 'add', '${mcp}', '--', $exe, 'mcp', '--workspace', $dir) 'codex'
   if (-not $codexReady) { $connectReady = $false }
 }
 Show-Line ''
@@ -255,24 +266,24 @@ Show-Line ''
 Show-Line '     CLAUDE CODE' White
 Write-Host '     Install Claude Code if needed:'
 Show-Line '       https://code.claude.com/docs/en/quickstart' Cyan
-Write-Host '     Register this workspace if clank-together is not already configured:'
-Show-Line ('       claude mcp add --scope user clank-together -- "' + $exe + '" mcp --workspace "' + $dir + '"') Cyan
+Write-Host '     Register this workspace if ${mcp} is not already configured:'
+Show-Line ('       claude mcp add --scope user ${mcp} -- "' + $exe + '" mcp --workspace "' + $dir + '"') Cyan
 Write-Host '     Open a new terminal (restart any existing AI session), then run:'
 Show-Line "       cd '$dir'; claude" Cyan
-Write-Host '     Type /mcp and confirm clank-together is connected.'
+Write-Host '     Type /mcp and confirm ${mcp} is connected.'
 Show-Line ''
 Show-Line '     CODEX' White
 Write-Host '     Install Codex CLI if needed:'
 Show-Line '       https://learn.chatgpt.com/docs/codex/cli#getting-started' Cyan
 if ($codexReady) { Show-Line '     MCP registered automatically for this workspace.' Green }
-Write-Host '     Register this workspace if clank-together is not already configured:'
-Show-Line ('       codex mcp add clank-together -- "' + $exe + '" mcp --workspace "' + $dir + '"') Cyan
+Write-Host '     Register this workspace if ${mcp} is not already configured:'
+Show-Line ('       codex mcp add ${mcp} -- "' + $exe + '" mcp --workspace "' + $dir + '"') Cyan
 Write-Host '     Open a new terminal (restart any existing AI session), then run:'
 Show-Line "       cd '$dir'; codex" Cyan
-Write-Host '     Type /mcp and confirm clank-together is connected.'
+Write-Host '     Type /mcp and confirm ${mcp} is connected.'
 Show-Line ''
 Show-Line '     OTHER AI CLIENTS' White
-Write-Host '     Ask your AI: "Install the clank-together MCP server using the configuration'
+Write-Host '     Ask your AI: "Install the ${mcp} MCP server using the configuration'
 Write-Host '     below. Keep its workspace path exactly as shown and preserve my other MCP'
 Write-Host '     servers. Tell me if you need permission or a restart to finish setup."'
 Write-Host '     If your AI cannot edit its settings, add this configuration manually.'
@@ -281,7 +292,7 @@ $jsonExe = ConvertTo-Json -InputObject $exe -Compress
 $jsonDir = ConvertTo-Json -InputObject $dir -Compress
 Write-Host '     {'
 Write-Host '       "mcpServers": {'
-Write-Host '         "clank-together": {'
+Write-Host '         "${mcp}": {'
 Write-Host ('           "command": ' + $jsonExe + ',')
 Write-Host ('           "args": ["mcp", "--workspace", ' + $jsonDir + ']')
 Write-Host '         }'
@@ -314,6 +325,7 @@ export function installSh(config, project) {
   const sha = sums['td-linux-x64'];
   if (!sha) return null;
   const shaArm = sums['td-linux-arm64'] ?? '';
+  const { mcp, envPrefix, linuxBin } = localNames(project);
   return `#!/bin/sh
 # Clank Together installer for Linux. Usage (one line):
 #   curl -fsSL ${config.publicUrl}/install.sh | sh
@@ -345,11 +357,11 @@ if [ -z "$TOKEN" ] && (exec </dev/tty) 2>/dev/null; then
   TOKEN=$(printf '%s' "$TOKEN" | tr -d '[:space:]')
 fi
 COMPILE_ONLY=0; [ -n "$TOKEN" ] || COMPILE_ONLY=1
-BIN="$HOME/.local/bin"
+BIN="$HOME/${linuxBin}"
 mkdir -p "$BIN"
 umask 077
-LOG=$(mktemp "\${TMPDIR:-/tmp}/rodecomp-install.XXXXXX")
-STEP_LOG=$(mktemp "\${TMPDIR:-/tmp}/rodecomp-step.XXXXXX")
+LOG=$(mktemp "\${TMPDIR:-/tmp}/${slug(project.name)}-install.XXXXXX")
+STEP_LOG=$(mktemp "\${TMPDIR:-/tmp}/${slug(project.name)}-step.XXXXXX")
 trap 'rm -f "$STEP_LOG"' EXIT
 CYAN='' GREEN='' YELLOW='' RED='' WHITE='' GRAY='' RESET=''
 if [ -t 1 ] && [ -z "\${NO_COLOR:-}" ]; then
@@ -374,7 +386,7 @@ step() {
 }
 show_line ''
 show_line '  ============================================================================' "$GRAY"
-show_line '   R O D E C O M P' "$YELLOW"
+show_line '   ${banner(project)}' "$YELLOW"
 show_line '   Ragnarok Online reconstruction  /  Contributor setup' "$WHITE"
 show_line '  ============================================================================' "$GRAY"
 show_line ''
@@ -444,7 +456,7 @@ show_line '  ✅ [1/4] Client downloaded and verified' "$GREEN"
 
 case ":$PATH:" in
   *":$BIN:"*) ;;
-  *) echo 'export PATH="$HOME/.local/bin:$PATH"' >> "$HOME/.profile"; PATH="$BIN:$PATH" ;;
+  *) echo 'export PATH="$HOME/${linuxBin}:$PATH"' >> "$HOME/.profile"; PATH="$BIN:$PATH" ;;
 esac
 
 if [ "$EXISTING" = 1 ]; then show_line '  Existing installation found: updating td, the workspace, the compiler and the AI connection' "$YELLOW"; fi
@@ -458,22 +470,22 @@ if [ -n "\${TD_TOOLCHAIN:-}" ]; then
 else
   step '[2/4] Set up workspace' "$BIN/td" "$@" || fail_setup
   (cd "$DIR" && step '[3/4] Install compiler' "$BIN/td" toolchain install) || compiler_ready=0
-  # RODECOMP_TOOLCHAIN, RODECOMP_VC90_TOOLCHAIN, ...: where standalone builds (rodecomp, rodecomp-plugins
-  # scripts/build.py) find the kits. One managed block in ~/.profile, rewritten on every run.
+  # ${envPrefix}_TOOLCHAIN, ${envPrefix}_<KIT>_TOOLCHAIN, ...: where standalone builds find the kits.
+  # One managed block per project in ~/.profile, rewritten on every run.
   if [ "$compiler_ready" = 1 ] && kit_lines=$(cd "$DIR" && "$BIN/td" toolchain env 2>/dev/null) && [ -n "$kit_lines" ]; then
     profile="$HOME/.profile"; touch "$profile"
-    sed -i '/^# >>> clank-together toolchains >>>$/,/^# <<< clank-together toolchains <<<$/d' "$profile"
-    { echo '# >>> clank-together toolchains >>>'
+    sed -i '/^# >>> ${mcp} toolchains >>>$/,/^# <<< ${mcp} toolchains <<<$/d' "$profile"
+    { echo '# >>> ${mcp} toolchains >>>'
       printf '%s\\n' "$kit_lines" | while IFS='=' read -r name value; do printf "export %s='%s'\\n" "$name" "$value"; done
-      echo '# <<< clank-together toolchains <<<'; } >> "$profile"
+      echo '# <<< ${mcp} toolchains <<<'; } >> "$profile"
     printf '%s\\n' "$kit_lines" | while IFS='=' read -r name value; do show_line "  ✅ $name = $value" "$GREEN"; done
   fi
 fi
 step '[4/4] Configure AI connection' "$BIN/td" connect --workspace "$DIR" || connect_ready=0
 codex_ready=0
 if command -v codex >/dev/null 2>&1; then
-  codex mcp remove clank-together >/dev/null 2>&1 || true
-  if step 'Register Codex MCP' codex mcp add clank-together -- "$BIN/td" mcp --workspace "$DIR"; then codex_ready=1; else connect_ready=0; fi
+  codex mcp remove ${mcp} >/dev/null 2>&1 || true
+  if step 'Register Codex MCP' codex mcp add ${mcp} -- "$BIN/td" mcp --workspace "$DIR"; then codex_ready=1; else connect_ready=0; fi
 fi
 show_line ''
 if [ "$compiler_ready$connect_ready" = 11 ]; then show_line '  ✅ INSTALLATION COMPLETE' "$GREEN"
@@ -505,24 +517,24 @@ show_line ''
 show_line '     CLAUDE CODE' "$WHITE"
 echo '     Install Claude Code if needed:'
 show_line '       https://code.claude.com/docs/en/quickstart'
-echo '     Register this workspace if clank-together is not already configured:'
-show_line "       claude mcp add --scope user clank-together -- \\"$BIN/td\\" mcp --workspace \\"$DIR\\""
+echo '     Register this workspace if ${mcp} is not already configured:'
+show_line "       claude mcp add --scope user ${mcp} -- \\"$BIN/td\\" mcp --workspace \\"$DIR\\""
 echo '     Open a new terminal (restart any existing AI session), then run:'
 show_line "       cd \\"$DIR\\" && claude"
-echo '     Type /mcp and confirm clank-together is connected.'
+echo '     Type /mcp and confirm ${mcp} is connected.'
 show_line ''
 show_line '     CODEX' "$WHITE"
 echo '     Install Codex CLI if needed:'
 show_line '       https://learn.chatgpt.com/docs/codex/cli#getting-started'
 if [ "$codex_ready" = 1 ]; then show_line '     MCP registered automatically for this workspace.' "$GREEN"; fi
-echo '     Register this workspace if clank-together is not already configured:'
-show_line "       codex mcp add clank-together -- \\"$BIN/td\\" mcp --workspace \\"$DIR\\""
+echo '     Register this workspace if ${mcp} is not already configured:'
+show_line "       codex mcp add ${mcp} -- \\"$BIN/td\\" mcp --workspace \\"$DIR\\""
 echo '     Open a new terminal (restart any existing AI session), then run:'
 show_line "       cd \\"$DIR\\" && codex"
-echo '     Type /mcp and confirm clank-together is connected.'
+echo '     Type /mcp and confirm ${mcp} is connected.'
 show_line ''
 show_line '     OTHER AI CLIENTS' "$WHITE"
-echo '     Ask your AI: "Install the clank-together MCP server using the configuration'
+echo '     Ask your AI: "Install the ${mcp} MCP server using the configuration'
 echo '     below. Keep its workspace path exactly as shown and preserve my other MCP'
 echo '     servers. Tell me if you need permission or a restart to finish setup."'
 echo '     If your AI cannot edit its settings, add this configuration manually.'
@@ -530,7 +542,7 @@ show_line ''
 json() { printf '"%s"' "$(printf '%s' "$1" | sed 's/\\\\/\\\\\\\\/g; s/"/\\\\"/g')"; }
 echo '     {'
 echo '       "mcpServers": {'
-echo '         "clank-together": {'
+echo '         "${mcp}": {'
 printf '           "command": %s,\\n' "$(json "$BIN/td")"
 printf '           "args": ["mcp", "--workspace", %s]\\n' "$(json "$DIR")"
 echo '         }'

@@ -229,6 +229,7 @@ export function createApp(ctx) {
     const v = store.currentVersion();
     return {
       project: project.name,
+      mcpName: project.mcpName,
       head: repo.head(),
       // Clone from the git dashboard (Forgejo) when configured; /repo.git is the coordinator's own read-only fallback.
       git: config.gitCloneUrl ?? `${config.publicUrl}/repo.git`,
