@@ -211,6 +211,27 @@ test('maintenance: a lambda inside a renamed method keeps its exception handler'
   assert.deepEqual((await m.changedFunctions({ units: [unit(after)] }, files, 'head')).map((c) => c.id), []);
 });
 
+test('maintenance: the proven EH handler of a renamed function is not a code change; another or an unproven one is', async (t) => {
+  const f = fixture(t);
+  f.store.currentVersion = () => ({ id: 1 });
+  f.store.symbolMap = () => new Map([['fn_00001', { kind: 'function', addr: 0x401000 }]]);
+  const m = new Maintenance({ ...f, project: f.verifier.project, log: f.verifier.log });
+  const { hashEffectiveParts } = await import('../src/shared/compare.js');
+  const unit = (self, actual) => {
+    const handler = `__ehhandler$${self}`;
+    const parts = { bytesHash: 'b', is64: false, effective: [`6:abs:?${handler}+0`], unresolvedRefs: [{ index: 0, name: handler, addend: 0, prefix: '6:abs:', ...(actual && { actual }) }] };
+    const fn = { id: 'fn_00001', symbol: self, status: 'exact', score: 1, effectiveHash: hashEffectiveParts(parts), effectiveParts: parts, relocations: [] };
+    return { file: 'src/a.cpp', compiled: true, functions: [fn], bindings: { [self]: 'fn_00001' }, lintErrors: [], unannotated: [] };
+  };
+  const changed = async (before, after) => {
+    f.verifier.check = async () => ({ check: { units: [unit('?Old@@YAXXZ', before)] } });
+    return (await m.changedFunctions({ units: [unit('?New@@YAXXZ', after)] }, files, 'head')).map((c) => c.id);
+  };
+  assert.deepEqual(await changed(0xeee000, 0xeee000), [], 'the same handler');
+  assert.deepEqual(await changed(0xeee000, 0xddd000), ['fn_00001'], 'another handler');
+  assert.deepEqual(await changed(null, null), ['fn_00001'], 'unproven handlers');
+});
+
 test('maintenance: a callee no symbol knows, respelled from C to C++ linkage, is not a code change; another identifier is', async (t) => {
   const f = fixture(t);
   f.store.currentVersion = () => ({ id: 1 });

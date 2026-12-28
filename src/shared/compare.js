@@ -495,14 +495,15 @@ export function compareFunction({ fn, addr, origSize, pe, resolve, symbols, proc
   // file-local symbols, which is no change to the code that calls them.
   // A label inside the function itself ($LN12@Name, a jump-table target) is numbered by the
   // compiler across the whole unit: it is identified by where it lands in the function instead.
-  const note = (r, symName, target, addend) => {
+  // `actual`: where the original points from a reference proven equal though its name has no address.
+  const note = (r, symName, target, addend, actual = null) => {
     const s = r.symbol;
     const ownLabel = s && symName.startsWith('$') && s.section === fn.section && s.value >= fn.offset && s.value < fn.offset + ours.length;
     const stable = ownLabel
       ? `$@${s.value - fn.offset}`
       : symName.replace(/\?A0x[0-9a-f]{8}@/g, '?A@').replace(/_Closure_wrapper_[0-9a-f]{8}_/g, '_Closure_wrapper__');
     effective.push(`${r.offset}:${r.kind}:${target && target.addr != null ? wrap(target.addr + addend) : `?${stable}+${addend}`}`);
-    if (!(target && target.addr != null)) unresolvedRefs.push({ index: effective.length - 1, name: symName, addend, prefix: `${r.offset}:${r.kind}:` });
+    if (!(target && target.addr != null)) unresolvedRefs.push({ index: effective.length - 1, name: symName, addend, prefix: `${r.offset}:${r.kind}:`, ...(actual != null && { actual }) });
     else if (!addend && target.kind === 'global') boundData = true;
   };
 
@@ -616,7 +617,7 @@ export function compareFunction({ fn, addr, origSize, pe, resolve, symbols, proc
       relocResults.push({ offset: r.offset, symbol: symName, id, actual, ok: proof?.ok ?? true,
         unresolved: !proof, structural: true, reason: proof?.reason ?? (proof ? null : missing ?? (!origSize
           ? 'original function size unknown; cannot verify handler ownership at this offset' : 'unverified x86 EH handler or metadata')) });
-      note(r, symName, target, addend);
+      note(r, symName, target, addend, proof?.ok ? actual : null);
       continue;
     }
 

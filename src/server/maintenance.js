@@ -356,7 +356,9 @@ export class Maintenance {
       // whose names nest the function's symbol after a scope marker (`@?1??Name@Class@@...`).
       return name.includes(`$${f.symbol}`) || name.includes(`?${f.symbol}`);
     };
-    const original = (f, name) => f.relocations?.find((r) => r.symbol === name && r.actual != null)?.actual ?? null;
+    // A proven handler is not among the reported relocations: its address is kept with the reference.
+    const original = (f, name) => f.relocations?.find((r) => r.symbol === name && r.actual != null)?.actual
+      ?? f.effectiveParts?.unresolvedRefs.find((u) => u.name === name && u.actual != null)?.actual ?? null;
     // A function-local static (a thread_local or static variable, its init guard `?$TSS0@`/`?$S1@`,
     // its dynamic-initializer and atexit thunks `??__J`/`??__F`) is named after the scope it is
     // declared in (`...@?1??Scope@@...`). Moving the declaration into another scope (a helper's body
