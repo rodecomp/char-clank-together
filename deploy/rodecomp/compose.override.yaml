@@ -1,5 +1,5 @@
 services:
   web:
-    image: rodecomp/server:link-needs-7ce011a
+    image: rodecomp/server:eh-rename-ce30ade
   worker:
-    image: rodecomp/server:link-needs-7ce011a
+    image: rodecomp/server:eh-rename-ce30ade
