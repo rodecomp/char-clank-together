@@ -4,6 +4,10 @@
     "port": 8080
   },
   "publicUrl": "https://zone.rodecomp.online",
+  "accounts": {
+    "file": "/var/lib/clank-accounts/accounts.sqlite",
+    "site": "zonedecomp"
+  },
   "verifyConcurrency": 1,
   "peerReviewFirstAt": 500,
   "remoteChecks": false,
