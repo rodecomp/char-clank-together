@@ -1,0 +1,35 @@
+{
+  "listen": {
+    "host": "0.0.0.0",
+    "port": 8080
+  },
+  "publicUrl": "https://zone.rodecomp.online",
+  "verifyConcurrency": 1,
+  "peerReviewFirstAt": 500,
+  "remoteChecks": false,
+  "buildTimeoutMs": 300000,
+  "runners": {
+    "zone-vc110": {
+      "type": "docker",
+      "image": "rodecomp/compiler:vc110-wibo",
+      "toolchainRoot": "Z:\\opt\\toolchain",
+      "jobVolume": "zonedecomp_data",
+      "jobVolumeRoot": "/var/lib/docker/volumes/zonedecomp_data/_data",
+      "memory": "3g",
+      "cpus": 4,
+      "jobs": 4
+    }
+  },
+  "allowUnsandboxedRunners": false,
+  "distributeTarget": true,
+  "pushRemote": "forgejo",
+  "gitCloneUrl": "https://zone.rodecomp.online/git/clank/zonedecomp.git",
+  "gitWebUrl": "https://zone.rodecomp.online/git/clank/zonedecomp",
+  "trustProxy": true,
+  "ghidraHome": "/opt/ghidra/ghidra_12.2_PUBLIC",
+  "ghidraJavaHome": "/opt/java/openjdk",
+  "ghidraMaxMem": "4G",
+  "submitsPerHour": 300,
+  "leaseMinutes": 30,
+  "distributeToolchain": true
+}

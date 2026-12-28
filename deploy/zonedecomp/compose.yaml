@@ -1,0 +1,93 @@
+name: zonedecomp
+services:
+  web:
+    image: zonedecomp/server:local
+    build:
+      context: ../..
+      dockerfile: deploy/rodecomp/Dockerfile
+    command: [start, web, --data, /var/lib/docker/volumes/zonedecomp_data/_data]
+    environment:
+      TD_GIT_AUTHOR_NAME: ragnarok-clanker
+      TD_GIT_AUTHOR_EMAIL: ragnarok-clanker
+    volumes:
+      - data:/var/lib/docker/volumes/zonedecomp_data/_data
+    restart: unless-stopped
+    init: true
+  worker:
+    image: zonedecomp/server:local
+    command: [start, worker, --data, /var/lib/docker/volumes/zonedecomp_data/_data]
+    environment:
+      TD_GIT_AUTHOR_NAME: ragnarok-clanker
+      TD_GIT_AUTHOR_EMAIL: ragnarok-clanker
+    volumes:
+      - data:/var/lib/docker/volumes/zonedecomp_data/_data
+      - /var/run/docker.sock:/var/run/docker.sock
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 20m
+  proxy:
+    image: caddy:2-alpine
+    ports:
+      - "127.0.0.1:19590:8080"
+    volumes:
+      - ./caddy:/etc/caddy:ro
+    depends_on:
+      - web
+      - forgejo
+    restart: unless-stopped
+  forgejo:
+    image: codeberg.org/forgejo/forgejo:15.0.10
+    environment:
+      USER_UID: "1000"
+      USER_GID: "1000"
+      FORGEJO__server__ROOT_URL: "https://zone.rodecomp.online/git/"
+      FORGEJO__server__DOMAIN: "zone.rodecomp.online"
+      FORGEJO__server__DISABLE_SSH: "false"
+      FORGEJO__server__SSH_PORT: "2222"
+      FORGEJO__server__SSH_LISTEN_PORT: "22"
+      FORGEJO__server__SSH_DOMAIN: "192.168.1.77"
+      FORGEJO__server__OFFLINE_MODE: "true"
+      FORGEJO__server__LANDING_PAGE: "explore"
+      FORGEJO__database__DB_TYPE: "sqlite3"
+      FORGEJO__security__INSTALL_LOCK: "true"
+      FORGEJO__service__DISABLE_REGISTRATION: "true"
+      FORGEJO__service__REQUIRE_SIGNIN_VIEW: "false"
+      FORGEJO__service__DEFAULT_ALLOW_CREATE_ORGANIZATION: "false"
+      FORGEJO__picture__DISABLE_GRAVATAR: "true"
+      FORGEJO__picture__ENABLE_FEDERATED_AVATAR: "false"
+      FORGEJO__session__COOKIE_SECURE: "true"
+      FORGEJO__actions__ENABLED: "false"
+      FORGEJO__packages__ENABLED: "false"
+      FORGEJO__repository__DISABLED_REPO_UNITS: "repo.pulls,repo.actions,repo.packages,repo.releases,repo.projects"
+      FORGEJO__repository__DISABLE_DOWNLOAD_SOURCE_ARCHIVES: "true"
+      FORGEJO__cron_0X2E_archive_cleanup__ENABLED: "true"
+      FORGEJO__cron_0X2E_archive_cleanup__RUN_AT_START: "true"
+      FORGEJO__cron_0X2E_archive_cleanup__SCHEDULE: "@every 1h"
+      FORGEJO__cron_0X2E_archive_cleanup__OLDER_THAN: "1h"
+    ports:
+      - "2222:22"
+    volumes:
+      - forgejo:/data
+    restart: unless-stopped
+  # Fast-forward-only two-way sync with GitHub, triggered by webhooks on /hooks/sync.
+  sync:
+    build: ../rodecomp/sync
+    image: zonedecomp/sync:local
+    environment:
+      # One repo per line: <name> <github url> <forgejo url>; deploy key: secrets/<name>_sync.
+      SYNC_REPOS: |
+        zonedecomp git@github.com:rodecomp/zonedecomp.git http://forgejo:3000/clank/zonedecomp.git
+        zone-clank-together git@github.com:rodecomp/zone-clank-together.git http://forgejo:3000/clank/zone-clank-together.git
+    volumes:
+      - ./secrets:/secrets:ro
+      - sync:/work
+    depends_on:
+      - forgejo
+    restart: unless-stopped
+volumes:
+  data:
+    name: zonedecomp_data
+    external: true
+  forgejo:
+    name: zonedecomp_forgejo
+  sync:

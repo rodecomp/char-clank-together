@@ -1,0 +1,5 @@
+services:
+  web:
+    image: zonedecomp/server:names-f289929
+  worker:
+    image: zonedecomp/server:names-f289929
