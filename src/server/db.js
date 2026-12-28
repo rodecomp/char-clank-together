@@ -218,6 +218,14 @@ CREATE TABLE IF NOT EXISTS unit_defs (
 );
 CREATE INDEX IF NOT EXISTS unit_defs_decorated ON unit_defs(decorated);
 
+-- The external functions each unit of main uses without defining them (linked.js missingDefinitions).
+CREATE TABLE IF NOT EXISTS unit_needs (
+  unit TEXT NOT NULL,
+  decorated TEXT NOT NULL,
+  PRIMARY KEY (unit, decorated)
+);
+CREATE INDEX IF NOT EXISTS unit_needs_decorated ON unit_needs(decorated);
+
 -- The original functions as text (Ghidra export): assembly with symbol names, and pseudocode.
 CREATE TABLE IF NOT EXISTS original_code (
   version_id TEXT NOT NULL,

@@ -13,7 +13,7 @@ import { isUnit, addUnitsToCompileCommands, removeUnitsFromCompileCommands, move
 import { bestResults, BuildRetryError, compilerCrashed, deferBuild, clearBuildRetry, boundAddresses, virtualizedSummary } from './verify.js';
 import { resolvedEffectiveHash, resolvedEffectiveParts, hashEffectiveParts } from '../shared/compare.js';
 import { foldedErrors } from '../shared/folded.js';
-import { dropUnitDefs, duplicateDefinitions, duplicateSummary, moveUnitDefs } from './linked.js';
+import { dropUnitDefs, duplicateDefinitions, duplicateSummary, missingDefinitions, missingSummary, moveUnitDefs } from './linked.js';
 
 /**
  * A unit's unbound file-local statics are named after its object (Dir/Unit.obj|kSecret): main's
@@ -228,8 +228,11 @@ export class Maintenance {
     const lint = check.units.flatMap((u) => u.lintErrors);
     if (lint.length) return back('banned constructs found after preprocessing', { lintErrors: lint });
     // Not even an admin can force a batch that would not link.
-    const duplicates = duplicateDefinitions(this.store, check, [...Object.keys(merged.files).filter((f) => isUnit(f) && merged.files[f] === null), ...moves.values()]);
+    const gone = [...Object.keys(merged.files).filter((f) => isUnit(f) && merged.files[f] === null), ...moves.values()];
+    const duplicates = duplicateDefinitions(this.store, check, gone);
     if (duplicates.length) return back(duplicateSummary(duplicates), { duplicateDefinitions: duplicates.slice(0, 50) });
+    const missing = missingDefinitions(this.store, check, gone);
+    if (missing.length) return back(missingSummary(missing), { missingDefinitions: missing.slice(0, 50) });
     await this.verifier.refreshBaselines(check, merged.files, `maintenance-${batch.id}`);
     const forced = JSON.parse(batch.result_json ?? '{}').forced === true;
     const staleCheck = () => {

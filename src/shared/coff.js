@@ -203,6 +203,18 @@ export class CoffObject {
     return out;
   }
 
+  /** External functions this object's code or data refers to without defining them (debug info aside). */
+  neededFunctions() {
+    const used = new Set();
+    for (const sec of this.sections) {
+      if (sec.name.startsWith('.debug')) continue;
+      for (const r of sec.relocs) used.add(r.symbolIndex);
+    }
+    return this.symbols
+      .filter((s) => s && s.section === 0 && s.value === 0 && s.storageClass === 2 && (s.type & 0x30) === IMAGE_SYM_DTYPE_FUNCTION && used.has(s.index))
+      .map((s) => s.name);
+  }
+
   /**
    * Where each function is defined, from the CodeView line tables in .debug$S (compiled with /Z7):
    * decorated name -> {file, line} of its first instruction. Code inlined into a function has

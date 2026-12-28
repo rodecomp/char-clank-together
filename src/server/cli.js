@@ -17,7 +17,7 @@ import { GHIDRA_RELEASE } from '../shared/ghidra.js';
 import { deleteOrphanHeader } from './orphan-header.js';
 import { misflaggedLibrary, clearLibrary } from './library.js';
 import { inferUnits } from './grouping.js';
-import { dropUnitDefs } from './linked.js';
+import { dropUnitDefs, markLinkRecordsComplete } from './linked.js';
 
 const TEMPLATE_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'template');
 
@@ -442,6 +442,7 @@ async function main() {
       const built = new Set(check.units.map((u) => u.file));
       dropUnitDefs(ctx.store, ctx.store.all('SELECT DISTINCT unit FROM unit_defs').map((r) => r.unit).filter((u) => !built.has(u)));
       ctx.merger.applyCheckToDatabase(check, rec, cacheSnapshot.head, null, { comparisonVersion: cacheSnapshot.version });
+      markLinkRecordsComplete(ctx.store, check.units.every((u) => u.compiled && !u.timedOut && Array.isArray(u.needed)));
     });
     await ctx.merger.remeasureUnresolved(check, 'rebuild');
     ctx.tasks.generate();

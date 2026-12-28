@@ -90,6 +90,12 @@ Every check recorded on main (merge, maintenance, `rebuild`) also drops the stat
 no longer has: recorded at a unit that compiled cleanly but no longer emits them, or at a file main
 deleted, and annotated nowhere at that commit. A done task among them reopens; others keep their
 state (`status_cleared` events). A git error keeps every status.
+Merges and maintenance batches that would not link go back, and an admin cannot force them:
+a function defined twice (LNK2005, `duplicateDefinitions`), or one still used whose last definition
+the change removes (LNK2019, `missingDefinitions`), typically an `extern template` without an
+explicit instantiation in another unit. Refusing a new template reference that no unit ever
+defined needs a record of all of main: run `td-server rebuild` once after upgrading. Until then
+only removed definitions are caught, and only for users in recompiled units or units recorded since.
 Worker logs report units reused/compiled; see `docs/productivity.md` for measured behavior.
 
 ## Layout

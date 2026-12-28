@@ -304,7 +304,9 @@ export function compareObject({ obj, listing, file, annotations, symbols, nameIn
   const defined = [...objFns.values()].filter((f) => !f.isStatic).map((f) => f.name);
   // Of those, the ones defined once for the whole link: a second definition anywhere fails it (LNK2005).
   const strong = [...objFns.values()].filter((f) => !f.isStatic && f.unique).map((f) => f.name);
-  return { file, functions, folded, bindings: Object.fromEntries(bindings), inferred: dedupeInferred(inferred), unannotated, errors, defined, strong };
+  // External functions it uses but leaves to another object or a library (LNK2019 when nobody defines them).
+  const needed = obj.neededFunctions();
+  return { file, functions, folded, bindings: Object.fromEntries(bindings), inferred: dedupeInferred(inferred), unannotated, errors, defined, strong, needed };
 }
 
 /**
