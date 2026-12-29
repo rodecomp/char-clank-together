@@ -8,7 +8,7 @@
     "file": "/var/lib/clank-accounts/accounts.sqlite",
     "site": "zonedecomp-0323"
   },
-  "verifyConcurrency": 2,
+  "verifyConcurrency": 3,
   "peerReviewFirstAt": 500,
   "remoteChecks": false,
   "buildTimeoutMs": 300000,
