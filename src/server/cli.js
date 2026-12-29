@@ -62,6 +62,8 @@ Usage: td-server <command> [options]   (all commands accept --data <dir>, defaul
   tasks generate                         create tasks for functions that have none
   batch accept-regressions <id> <admin> [comment]
                                          merge a batch sent back only for lower matching scores
+  batch recheck <id> <admin>             verify a batch again that was refused only for functions
+                                         that looked removed from main
   maintenance delete-orphan-header <path> --admin NAME --reason TEXT
        --expected-head HASH --expected-blob HASH --backup-dir DIR --worker-stopped
                                          delete one unreferenced declaration-only header offline
@@ -433,6 +435,12 @@ async function main() {
     const ctx = openServer(dataDir);
     const [id, admin, ...comment] = rest;
     console.log(ctx.merger.acceptRegressions(ctx.accounts.requireUser(admin), Number(id), comment.join(' ') || null));
+    return;
+  }
+
+  if (cmd === 'batch' && sub === 'recheck') {
+    const ctx = openServer(dataDir);
+    console.log(ctx.tasks.recheckBatch(ctx.accounts.requireUser(rest[1]), Number(rest[0])));
     return;
   }
 

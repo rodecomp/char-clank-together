@@ -48,6 +48,35 @@ test('only the author or an admin cancels, and only an unfinished batch', () => 
   assert.throws(() => tasks.cancelBatch(ann, batch(ann, 'merged')), /is merged/);
 });
 
+test('an admin rechecks a batch refused only for functions that looked removed', () => {
+  const { store, tasks, user, batch, attempt } = fixture();
+  const ann = user('ann');
+  const boss = user('boss', 'admin');
+  let addr = 0x402000;
+  const refused = (...nows) => {
+    const b = batch(ann, 'returned');
+    const a = attempt(ann, b, addr += 0x100, 'needs_cleanup');
+    store.run('UPDATE attempts SET result_json = ? WHERE id = ?', JSON.stringify({ feedback: { regressions: nows.map((now) => ({ id: 'fn_9', now })) } }), a.id);
+    store.run('UPDATE tasks SET cleanup_cycles = 1 WHERE id = ?', a.task);
+    return { b, ...a };
+  };
+  const race = refused('removed');
+  assert.throws(() => tasks.recheckBatch(ann, race.b), /only admins/);
+  assert.deepEqual(tasks.recheckBatch(boss, race.b), { batch: race.b, state: 'queued', functions: 1 });
+  assert.deepEqual({ ...store.get('SELECT state, result_json FROM attempts WHERE id = ?', race.id) }, { state: 'queued', result_json: null });
+  assert.deepEqual({ ...store.get('SELECT state, cleanup_cycles FROM tasks WHERE id = ?', race.task) }, { state: 'verifying', cleanup_cycles: 0 });
+  assert.throws(() => tasks.recheckBatch(boss, race.b), /is queued/);
+
+  assert.throws(() => tasks.recheckBatch(boss, refused('removed', 'mismatch').b), /1 of 1 do not qualify/, 'a real regression');
+  assert.throws(() => tasks.recheckBatch(boss, refused().b), /do not qualify/, 'refused for something else');
+  const claimed = refused('removed');
+  store.run(`UPDATE tasks SET state = 'leased' WHERE id = ?`, claimed.task);
+  assert.throws(() => tasks.recheckBatch(boss, claimed.b), /do not qualify/, 'someone is working on it');
+  const newer = refused('removed');
+  store.run(`INSERT INTO attempts (task_id, user_id, batch_id, base_commit, files_json, state, created_at) VALUES (?, ?, ?, 'c', '{}', 'needs_cleanup', ?)`, newer.task, ann.id, batch(ann, 'returned'), now());
+  assert.throws(() => tasks.recheckBatch(boss, newer.b), /do not qualify/, 'submitted again since');
+});
+
 test('a maintenance batch cancelled while it verifies records nothing and commits nothing', async () => {
   const { store, tasks, user, batch } = fixture();
   const ann = user('ann', 'maintainer');

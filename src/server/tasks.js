@@ -329,6 +329,35 @@ export class Tasks {
   }
 
   /**
+   * An admin sends a batch through verification again that came back only because functions of main
+   * looked removed (other merges landed while it compiled). Nothing is accepted: every gate runs
+   * again on the current main. Refused once anyone took up one of its functions since.
+   */
+  recheckBatch(admin, batchId) {
+    if (!hasRole(admin, 'admin')) throw new HttpError(403, 'only admins can recheck a batch');
+    return this.store.tx(() => {
+      const b = this.store.get('SELECT * FROM batches WHERE id = ?', batchId);
+      if (!b || b.kind !== 'code') throw new HttpError(404, 'no such code batch');
+      if (b.state !== 'returned') throw new HttpError(409, `batch ${b.id} is ${b.state}`);
+      const attempts = this.store.all('SELECT * FROM attempts WHERE batch_id = ?', b.id);
+      const blocking = attempts.filter((a) => {
+        const regressions = JSON.parse(a.result_json ?? '{}').feedback?.regressions ?? [];
+        return a.state !== 'needs_cleanup' || !regressions.length || regressions.some((r) => r.now !== 'removed')
+          || !CLAIMABLE.includes(this.get(a.task_id).state)
+          || this.store.get('SELECT 1 FROM attempts WHERE task_id = ? AND id > ?', a.task_id, a.id);
+      });
+      if (!attempts.length || blocking.length) throw new HttpError(409, `only a batch refused for removed functions, with none of its functions taken up since, can be rechecked (${blocking.length} of ${attempts.length} do not qualify)`);
+      for (const a of attempts) {
+        this.store.run(`UPDATE attempts SET state = 'queued', result_json = NULL, finished_at = NULL WHERE id = ?`, a.id);
+        if (!a.competing) this.store.run(`UPDATE tasks SET state = 'verifying', cleanup_cycles = MAX(cleanup_cycles - 1, 0), preferred_user = NULL, preferred_until = NULL, updated_at = ? WHERE id = ?`, now(), a.task_id);
+      }
+      this.store.run(`UPDATE batches SET state = 'queued', result_json = NULL, finished_at = NULL WHERE id = ?`, b.id);
+      this.store.event('batch_recheck', admin.id, { batch: b.id, attempts: attempts.map((a) => a.id) });
+      return { batch: b.id, state: 'queued', functions: attempts.length };
+    });
+  }
+
+  /**
    * "No decompile" claims for held functions: each becomes an attempt that peer review judges
    * like code (3 agreeing verdicts decide, 5 accept without a human). Accepted ones are skipped.
    * With `onMain` (maintainers only), the claims cover functions already on main instead: dead code
