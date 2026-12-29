@@ -256,7 +256,7 @@ export function scanAnnotations(repoDir, project, overrides = {}, { cacheFile = 
     else if (cacheFile) {
       const abs = path.join(repoDir, f);
       const st = fs.statSync(abs);
-      const stamp = `${st.size}:${st.mtimeMs}`;
+      const stamp = `end:${st.size}:${st.mtimeMs}`; // "end": parsed with endLine
       r = cache[f]?.stamp === stamp ? cache[f].r : parseAnnotations(fs.readFileSync(abs, 'utf8'), f);
       fresh[f] = { stamp, r };
     } else r = parseAnnotations(fs.readFileSync(path.join(repoDir, f), 'utf8'), f);

@@ -94,8 +94,11 @@ export function parseAnnotations(text, file = '<input>') {
     }
 
     if (pending.length) {
+      // The line of the definition's closing brace; null for a declaration or a macro.
+      const endLine = pending.some((p) => FUNCTION_KINDS.includes(p.kind)) ? bodyEnd(lines, i) : null;
       for (const p of pending) {
         p.targetLine = lineNo;
+        if (FUNCTION_KINDS.includes(p.kind)) p.endLine = endLine;
         p.targetText = trimmed;
         if (p.kind === 'GLOBAL' || p.kind === 'STRING') p.name = declaredName(trimmed);
         annotations.push(p);
@@ -107,6 +110,37 @@ export function parseAnnotations(text, file = '<input>') {
     errors.push({ file, line: p.line, message: `${p.kind} annotation is not followed by any code` });
   }
   return { annotations, errors };
+}
+
+// Index of the line after the brace that closes the body starting at or after line `from`.
+export function bodyEnd(lines, from) {
+  let depth = 0;
+  let opened = false;
+  let block = false;
+  for (let i = from; i < lines.length; i++) {
+    const s = lines[i];
+    for (let j = 0; j < s.length; j++) {
+      const c = s[j];
+      if (block) {
+        if (c === '*' && s[j + 1] === '/') (block = false), j++;
+        continue;
+      }
+      if (c === '/' && s[j + 1] === '/') break;
+      if (c === '/' && s[j + 1] === '*') {
+        block = true;
+        j++;
+        continue;
+      }
+      if (c === '"' || c === "'") {
+        for (j++; j < s.length && s[j] !== c; j++) if (s[j] === '\\') j++;
+        continue;
+      }
+      if (c === ';' && !opened) return null; // a declaration, not a definition
+      if (c === '{') (depth++, (opened = true));
+      else if (c === '}' && --depth === 0 && opened) return i + 1;
+    }
+  }
+  return null;
 }
 
 /** Best-effort name of the variable declared on a line like `static int g_count = 0;` */

@@ -774,6 +774,17 @@ test('a function inlining code of the annotated file does not take its annotatio
   assert.equal(byAnn.size, 0);
 });
 
+test('an inline function the unit does not emit leaves its ID to no neighbour', () => {
+  const header = 'src/vars.h';
+  const { annotations } = parseAnnotations(['class MaxVar', '{', '\t// FUNCTION: fn_00001', '\t~MaxVar() {}', '\tint operator()() const { return m_Max; }', '};', ''].join('\n'), header);
+  const proc = (symbol, name, line) => [`; File z:\\job\\src\\vars.h`, `${symbol} PROC\t\t\t\t; ${name}, COMDAT`, `; ${line}    : x`, '  00000\tc3\t\t ret\t 0', `${symbol} ENDP\t\t\t\t; ${name}`];
+  const call = proc('??RMaxVar@@QBEHXZ', 'MaxVar::operator()', 5);
+  const dtor = proc('??1MaxVar@@QAE@XZ', 'MaxVar::~MaxVar', 4);
+  const bind = (...procs) => Object.fromEntries(bindAnnotations({ listing: parseListing([...procs.flat(), 'END'].join('\r\n')), file: FILE, annotations }).bindings);
+  assert.deepEqual(bind(call), {});
+  assert.deepEqual(bind(dtor, call), { '??1MaxVar@@QAE@XZ': 'fn_00001' });
+});
+
 test('a deleting destructor with no line table binds where its class destructor is defined', () => {
   // VC9 lists the scalar deleting destructor without source lines; its body inlines the destructor.
   const listing = parseListing(

@@ -3,7 +3,7 @@
 // the way it is on the batch's base commit (or removed, when the submission added it). The merge
 // re-verifies the result on main, so a split that breaks anything is caught there.
 
-import { parseAnnotations } from '../shared/annotations.js';
+import { bodyEnd, parseAnnotations } from '../shared/annotations.js';
 
 /**
  * Function definitions in a file by symbol ID: the annotation lines through the closing brace.
@@ -40,37 +40,6 @@ const OFFSET_RE = /^\s*\/\/\s*OFFSET\s*:/;
 // Index of the line after the one that ends a declaration (its semicolon) starting at `from`.
 function declarationEnd(lines, from) {
   for (let i = from; i < Math.min(lines.length, from + 20); i++) if (lines[i].replace(/\/\/.*$/, '').includes(';')) return i + 1;
-  return null;
-}
-
-// Index of the line after the brace that closes the body starting at or after line `from`.
-function bodyEnd(lines, from) {
-  let depth = 0;
-  let opened = false;
-  let block = false;
-  for (let i = from; i < lines.length; i++) {
-    const s = lines[i];
-    for (let j = 0; j < s.length; j++) {
-      const c = s[j];
-      if (block) {
-        if (c === '*' && s[j + 1] === '/') (block = false), j++;
-        continue;
-      }
-      if (c === '/' && s[j + 1] === '/') break;
-      if (c === '/' && s[j + 1] === '*') {
-        block = true;
-        j++;
-        continue;
-      }
-      if (c === '"' || c === "'") {
-        for (j++; j < s.length && s[j] !== c; j++) if (s[j] === '\\') j++;
-        continue;
-      }
-      if (c === ';' && !opened) return null; // a declaration, not a definition
-      if (c === '{') (depth++, (opened = true));
-      else if (c === '}' && --depth === 0 && opened) return i + 1;
-    }
-  }
   return null;
 }
 

@@ -110,8 +110,10 @@ export function bindAnnotations({ listing, file, annotations, nameIndex = new Ma
     const procs = procsByFile.get(sf).slice().sort((a, b) => a.firstLine - b.firstLine);
     const lines = [...new Set(anns.map((a) => a.targetLine))].sort((a, b) => a - b);
     lines.forEach((line, i) => {
-      const next = Math.min(i + 1 < lines.length ? lines[i + 1] : Infinity, line + MAX_SIGNATURE_LINES + 1);
       const group = anns.filter((a) => a.targetLine === line);
+      // Never past the definition's own end: a unit that does not emit an inline function may emit
+      // the one defined right below it.
+      const next = Math.min(i + 1 < lines.length ? lines[i + 1] : Infinity, line + MAX_SIGNATURE_LINES + 1, (group[0].endLine ?? Infinity) + 1);
       const groupIds = new Set(group.map((a) => a.id));
       const candidates = procs.filter((p) => p.firstLine >= line && p.firstLine < next && (!ownerOf(p) || groupIds.has(ownerOf(p))));
       if (!candidates.length) {
