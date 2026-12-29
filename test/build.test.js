@@ -1,6 +1,20 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { projectIncludes, fillPlaceholders } from '../src/shared/build.js';
+
+test('project headers are named as they are on disk, whatever case and .. the compiler prints', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-includes-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  for (const f of ['Source/Zone/PC.h', 'Source/shared/AegisChanges.h']) {
+    fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
+    fs.writeFileSync(path.join(dir, f), '');
+  }
+  const log = ['z:\\job\\source\\zone\\PC.h', 'z:\\job\\source\\zone\\../shared/AegisChanges.h', 'Z:\\job\\Source\\shared\\AegisChanges.h'].map((p) => `Note: including file: ${p}`).join('\n');
+  assert.deepEqual(projectIncludes(log, dir).sort(), ['Source/Zone/PC.h', 'Source/shared/AegisChanges.h']);
+});
 
 test('project headers are read from /showIncludes, compiler headers are left out', () => {
   const log = [

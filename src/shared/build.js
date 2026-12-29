@@ -240,13 +240,39 @@ export function projectIncludes(log, jobDir) {
   const slash = (s) => s.replace(/\\/g, '/').toLowerCase();
   const roots = ['z:/job/', slash(path.resolve(jobDir)) + '/', 'z:' + slash(path.resolve(jobDir)) + '/'];
   const out = new Set();
+  const names = new Map();
   for (const m of (log ?? '').matchAll(/Note: including file:\s*(.+?)\s*$/gm)) {
     const p = m[1].trim().replace(/\\/g, '/');
     const lower = p.toLowerCase();
     const root = roots.find((r) => lower.startsWith(r));
-    if (root) out.add(p.slice(root.length));
+    if (!root) continue;
+    const rel = path.posix.normalize(p.slice(root.length));
+    if (!rel.startsWith('../')) out.add(onDiskPath(jobDir, rel, names));
   }
   return [...out];
+}
+
+/**
+ * `rel` spelled as the files under `dir` are: cl 19.16 prints the including file's folder in lower
+ * case, which on Linux names no file. Unchanged when there is no such file. `names`: the folders
+ * read so far (folder -> lower-case name -> name).
+ */
+function onDiskPath(dir, rel, names) {
+  let at = '';
+  for (const part of rel.split('/')) {
+    let entries = names.get(at);
+    if (!entries) {
+      entries = new Map();
+      try {
+        for (const n of fs.readdirSync(path.join(dir, at))) entries.set(n, n).set(n.toLowerCase(), n);
+      } catch {}
+      names.set(at, entries);
+    }
+    const name = entries.get(part) ?? entries.get(part.toLowerCase());
+    if (name === undefined) return rel;
+    at = at ? `${at}/${name}` : name;
+  }
+  return at;
 }
 
 /** The local ID of a Docker image (what `docker run` would start), or null when unknown. */
