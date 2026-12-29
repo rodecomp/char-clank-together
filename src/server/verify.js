@@ -529,13 +529,15 @@ export class Verifier {
         const at = this.store.get('SELECT file FROM func_status WHERE symbol_id = ?', id)?.file;
         if (at && isUnit(at)) {
           units.add(at);
-          continue;
+          // Moved into a header by this submission: its old unit may no longer emit it.
+          const annotated = new RegExp(`FUNCTION:\\s*${id}\\b`);
+          if (!changedHeaders.some((h) => annotated.test(String(files[h] ?? '')) && !annotated.test(this.repo.show('HEAD', h) ?? ''))) continue;
         }
         const placed = this.placedUnit(id);
         if (placed) units.add(placed);
         unknown++;
       }
-      // Never compiled before and defined in a changed header: the includers that mention its template
+      // Not known to be emitted by a unit and defined in a changed header: the includers that mention its template
       // arguments or class are the ones that can instantiate it (every includer took up to an hour).
       if (unknown && !dependents && changedHeaders.length) {
         // The template arguments of the annotation (<CMapObj, HASHKEY_NONE>) are the sharp test: the

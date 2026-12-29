@@ -837,6 +837,32 @@ test('a never-compiled header-inline function is checked in its assigned unit, n
   assert.equal(ctx.verifier.placedUnit(id), null, 'a header is no unit');
 });
 
+test('a function moved from its unit into a header is looked for in the units that include the header', async () => {
+  const id = ctx.store.ensureSymbol({ kind: 'function', versionId: ctx.store.currentVersion().id, addr: 0x40a200, size: 7, unit: 'src/moved.cpp' }).symbol.id;
+  ctx.repo.commitFiles({
+    'src/moved.h': 'struct Moved { virtual ~Moved(); };\n',
+    'src/moved.cpp': `#include "moved.h"\n// FUNCTION: ${id}\nMoved::~Moved() {}\n`,
+    'src/moved_user.cpp': '#include "moved.h"\nstruct Derived : Moved {};\nDerived d;\n',
+  }, 'a destructor in its unit', 'x <x@y.invalid>');
+  ctx.store.run(`INSERT INTO func_status (symbol_id, file, status, score, commit_hash, updated_at) VALUES (?, 'src/moved.cpp', 'exact', 1, 'c', ?)`, id, now());
+  const units = ctx.project.compile?.units;
+  if (units) Object.assign(units, { 'src/moved.cpp': 0, 'src/moved_user.cpp': 0 });
+  const compiled = async (files) => (await ctx.verifier.check(files, 'moved', { dependents: false, lint: false, targets: [id] })).units.sort();
+  try {
+    assert.deepEqual(await compiled({
+      'src/moved.h': `struct Moved {\n  // FUNCTION: ${id}\n  virtual ~Moved() {}\n};\n`,
+      'src/moved.cpp': '#include "moved.h"\n',
+    }), ['src/moved.cpp', 'src/moved_user.cpp'], 'only the includer still emits it');
+    assert.deepEqual(await compiled({
+      'src/moved.h': 'struct Moved { virtual ~Moved(); int x; };\n',
+      'src/moved.cpp': `#include "moved.h"\n// FUNCTION: ${id}\nMoved::~Moved() { x = 0; }\n`,
+    }), ['src/moved.cpp'], 'a function that stays in its unit needs no includer');
+  } finally {
+    if (units) for (const u of ['src/moved.cpp', 'src/moved_user.cpp']) delete units[u];
+    ctx.store.run('DELETE FROM func_status WHERE symbol_id = ?', id);
+  }
+});
+
 test('agreeing peers accept a function without human review (three ahead)', async () => {
   await activeUser('aaauthor');
   const author = ctx.accounts.byName('aaauthor');
