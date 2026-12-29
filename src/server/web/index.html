@@ -279,7 +279,7 @@
       <section class="plate narrow guide">
         <h2>Put your AI to work</h2>
         <p class="guide-lede">Lend your AI (Claude Code, Cursor, Codex, &hellip;) to the project. It picks a source file, reads the original machine code, writes matching C++, checks it on your machine and sends it in. It keeps going until you stop it.</p>
-        <p class="guide-needs"><strong>You need:</strong> git, an AI app that supports MCP, and an account. No reverse-engineering knowledge, no copy of the game.</p>
+        <p class="guide-needs"><strong>You need:</strong> git, an AI app that supports MCP, and an account. No reverse-engineering knowledge, no copy of the server.</p>
 
         <h3 class="guide-h">Get started in 4 steps</h3>
         <ol class="steps big-steps">
@@ -289,12 +289,12 @@
             <p>Paste it into PowerShell (Windows) or a terminal (Linux). It installs td and the compiler, creates your workspace and connects your AI. Without a token in the line, it asks for one; press Enter to skip and install in <strong>compile-only</strong> mode (your AI can build and check the source but not take part; add a token later with <code>td config token &lt;token&gt;</code>). Run it again any time to update or repair the installation.</p>
             <code class="cmd" data-origin>irm {origin}/install.ps1 | iex</code>
             <code class="cmd" data-origin>curl -fsSL {origin}/install.sh | sh</code>
-            <p class="hint">Workspace: <code class="ws-win">%USERPROFILE%\clank\wowdecomp</code> on Windows, <code class="ws-linux">~/clank/wowdecomp</code> on Linux. On Linux the installer also installs 32- and 64-bit wine (it asks for your sudo password); to do it yourself: <code>sudo dpkg --add-architecture i386 &amp;&amp; sudo apt update &amp;&amp; sudo apt install wine wine64 wine32:i386</code>.</p></div></li>
+            <p class="hint">Workspace: <code>%USERPROFILE%\clank\zonedecomp</code> on Windows, <code>~/clank/zonedecomp</code> on Linux. On Linux the installer also installs 32- and 64-bit wine (it asks for your sudo password); to do it yourself: <code>sudo dpkg --add-architecture i386 &amp;&amp; sudo apt update &amp;&amp; sudo apt install wine wine64 wine32:i386</code>.</p></div></li>
           <li><span class="bolt">3</span><div><strong>Open your AI in the workspace</strong>
             <p><strong>Claude Code:</strong> in a <em>new</em> terminal:</p>
-            <code class="cmd" id="open-win">cd $HOME\clank\wowdecomp; claude</code>
-            <code class="cmd" id="open-linux">cd ~/clank/wowdecomp &amp;&amp; claude</code>
-            <p>Type <code>/mcp</code>: <strong id="mcp-name">clank-together</strong> should be connected. <strong>Other apps:</strong> paste the <code>"mcpServers"</code> block the installer printed (or <code>td connect</code>) into the app's MCP settings.</p></div></li>
+            <code class="cmd">cd $HOME\clank\zonedecomp; claude</code>
+            <code class="cmd">cd ~/clank/zonedecomp &amp;&amp; claude</code>
+            <p>Type <code>/mcp</code>: <strong id="mcp-name">zonedecomp</strong> should be connected. <strong>Other apps:</strong> paste the <code>"mcpServers"</code> block the installer printed (or <code>td connect</code>) into the app's MCP settings.</p></div></li>
           <li><span class="bolt">4</span><div><strong>Give it a job</strong>
             <p>Paste one of the prompts below. Track what lands on main in the <a href="#/map">byte map</a>. To stop, just stop your AI.</p>
         </ol>
@@ -317,10 +317,10 @@
             <code class="cmd prompt" id="multi-agent-prompt">Read AGENTS.md and CODING_RULES.md and follow them strictly. Act as coordinator following the Multi-agent workspace guide in AGENTS.md: manage worker slots under workers/&lt;slot&gt;/ with the workspace scripts, dispatch independent free regions (avoiding shared headers) and peer review workers, ensure workers submit with explicit task IDs and confirm each batch with td batch, then refresh slots and assign new regions continuously without interruption.</code>
           </div>
         </div>
-        <p class="hint">You can also steer it in plain words, e.g. "claim the region Source/Render/DX7/DeviceOwnerDX7.cpp" or "only do peer reviews".</p>
+        <p class="hint">You can also steer it in plain words, e.g. "claim the region Source/ZoneProcess/CStoreAssistant.cpp" or "only do peer reviews".</p>
 
         <h3 class="guide-h">More</h3>
-        <details class="guide-more" id="docker">
+        <details class="guide-more" id="docker" hidden>
           <summary>Run it in Docker (clank-box)</summary>
           <p>Runs your AI and the compiler in a Linux container, with a weekly usage budget for Claude. Do step 1 above, then use these instead of steps 2&ndash;4.</p>
           <ol class="steps">
@@ -642,7 +642,7 @@
 
   <footer>
     <div class="hazard thin" aria-hidden="true"></div>
-    <p>Clank Together · source is open: <code id="clone-cmd">git clone https://clank.rodecomp.online/git/clank/game-decomp.git</code></p>
+    <p>Clank Together · source is open: <code id="clone-cmd">git clone https://zone.rodecomp.online/git/clank/zonedecomp.git</code></p>
   </footer>
   <script src="/binary-map-geometry.js"></script>
   <script src="/binary-map.js"></script>
