@@ -417,12 +417,14 @@ export class Verifier {
       const b = this.store.tx(() => {
         // Fair between accounts: the oldest batch of whoever has the fewest batches verifying, so a
         // fast contributor with several batches waiting does not hold every slot.
+        // +user_id: count through batches_state. batches_user_time would read every batch the
+        // account ever sent, files included, while this transaction holds the write lock.
         const row = this.store.get(
           `SELECT b.* FROM batches b WHERE b.state = 'queued'
             AND COALESCE(json_extract(b.result_json, '$.buildRetry.retryAt'), 0) <= ?
             AND (b.kind != 'maintenance' OR ?)
             AND (? OR b.kind NOT IN ('code', 'maintenance') OR b.id <= ?)
-            ORDER BY (SELECT COUNT(*) FROM batches v WHERE v.user_id = b.user_id AND v.state = 'verifying'), b.id LIMIT 1`,
+            ORDER BY (SELECT COUNT(*) FROM batches v WHERE +v.user_id = b.user_id AND v.state = 'verifying'), b.id LIMIT 1`,
           now(),
           !this.runningMaintenance && !this.merger?.busy ? 1 : 0,
           this.config.pushRemote ? 0 : 1, this.syncedThrough,

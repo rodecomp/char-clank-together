@@ -537,9 +537,10 @@ export class Tasks {
       // Keep the verification queue moving: a few batches waiting per account at a time.
       // A limited agent: one batch of its own waiting; the account's other agents are not held up by it.
       const max = q?.level === 'limited' ? 1 : this.config.maxQueuedBatches ?? 50;
+      // +user_id: through batches_state, not the account's whole history (see verify.js pump).
       const waiting = q?.level === 'limited'
-        ? this.store.get(`SELECT COUNT(*) AS n FROM batches WHERE user_id = ? AND ${mine} AND state IN ('queued', 'verifying')`, user.id, ...mineArgs).n
-        : this.store.get(`SELECT COUNT(*) AS n FROM batches WHERE user_id = ? AND state IN ('queued', 'verifying')`, user.id).n;
+        ? this.store.get(`SELECT COUNT(*) AS n FROM batches WHERE +user_id = ? AND ${mine} AND state IN ('queued', 'verifying')`, user.id, ...mineArgs).n
+        : this.store.get(`SELECT COUNT(*) AS n FROM batches WHERE +user_id = ? AND state IN ('queued', 'verifying')`, user.id).n;
       if (waiting >= max) {
         throw new HttpError(429, `you have ${waiting} batches waiting for verification (the limit is ${max}); keep your claims, do peer reviews meanwhile (td_list_peer_reviews), and submit again when one is done (td_get_batch shows it)`, { retryAfterSeconds: 120 });
       }
