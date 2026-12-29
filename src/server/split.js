@@ -74,6 +74,17 @@ function bodyEnd(lines, from) {
   return null;
 }
 
+/**
+ * Whether `base` already has the definition whose annotation is on `line` (1-based) of `text`,
+ * unchanged from that annotation through the closing brace.
+ */
+export function definitionUnchanged(text, line, base) {
+  const lines = text.replace(/\r/g, '').split('\n');
+  const end = bodyEnd(lines, line);
+  if (end === null) return false;
+  return `\n${base.replace(/\r/g, '')}\n`.includes(`\n${lines.slice(line - 1, end).join('\n')}\n`);
+}
+
 const isComment = (line) => /^\s*\/\//.test(line);
 const squash = (lines) => lines.filter((l) => !isComment(l)).join(' ').replace(/\s+/g, ' ').trim();
 

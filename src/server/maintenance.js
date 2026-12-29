@@ -14,6 +14,7 @@ import { machineFailed } from '../shared/build.js';
 import { bestResults, BuildRetryError, compilerCrashed, deferBuild, clearBuildRetry, boundAddresses, virtualizedSummary } from './verify.js';
 import { resolvedEffectiveHash, resolvedEffectiveParts, hashEffectiveParts } from '../shared/compare.js';
 import { foldedErrors } from '../shared/folded.js';
+import { definitionUnchanged } from './split.js';
 import { dropUnitDefs, duplicateDefinitions, duplicateSummary, missingDefinitions, missingSummary, moveUnitDefs } from './linked.js';
 
 /**
@@ -224,7 +225,9 @@ export class Maintenance {
     const failed = check.units.filter((u) => !u.compiled);
     if (failed.length) return back('compilation failed', { compileErrors: failed.map((u) => ({ file: u.file, log: u.log })) });
     const fileSet = new Set(Object.keys(merged.files));
-    const annErrors = [...check.annotationErrors.filter((e) => fileSet.has(e.file) && e.severity !== 'warning'), ...foldedErrors(check, fileSet)];
+    // A wrong FOLDED claim main already has on the same code is not this batch's doing.
+    const folded = foldedErrors(check, fileSet).filter((e) => merged.files[e.file] == null || !definitionUnchanged(merged.files[e.file], e.line, this.repo.show(startHead, e.file) ?? ''));
+    const annErrors = [...check.annotationErrors.filter((e) => fileSet.has(e.file) && e.severity !== 'warning'), ...folded];
     if (annErrors.length) return back('annotation errors', { annotationErrors: annErrors });
     const lint = check.units.flatMap((u) => u.lintErrors);
     if (lint.length) return back('banned constructs found after preprocessing', { lintErrors: lint });

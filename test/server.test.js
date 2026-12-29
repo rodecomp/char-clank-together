@@ -241,6 +241,25 @@ test('review rules: no self review, approval moves to merge queue', async () => 
   ctx.store.run(`UPDATE tasks SET state = 'done' WHERE id = ?`, task.id);
 });
 
+test('evaluate: a wrong FOLDED claim main already has does not send a submission back; a new or changed one does', () => {
+  const claim = '// FOLDED: fn_00002\nvoid A::F()\n{\n\tg();\n}\n';
+  const show = ctx.repo.show;
+  ctx.repo.show = (commit, file) => (file === 'src/a.cpp' ? `int x;\n${claim}` : show.call(ctx.repo, commit, file));
+  const ev = (text, line) => ctx.verifier.evaluate({
+    check: { annotationErrors: [], units: [{ file: 'src/a.cpp', compiled: true, lintErrors: [], unannotated: [], functions: [{ id: 'fn_00001', status: STATUS.EXACT, score: 1, relocations: [] }], folded: [{ id: 'fn_00002', file: 'src/a.cpp', line, status: STATUS.MISMATCH, score: 0.3, size: { ours: 43, original: 15 } }] }] },
+    rec: { conflicts: [], unknown: [], learned: [] }, targetId: 'fn_00001', files: { 'src/a.cpp': text }, changedHeaders: [],
+  });
+  try {
+    const kept = ev(`int x;\nint y;\n${claim}`, 3);
+    assert.equal(kept.state, 'approved', kept.feedback.summary);
+    assert.ok(kept.feedback.warnings.some((w) => w.startsWith('src/a.cpp:3 "// FOLDED: fn_00002"')), 'still reported as a warning');
+    assert.equal(ev(`int x;\n${claim.replace('g()', 'h()')}`, 2).state, 'needs_cleanup', 'changed code');
+    assert.equal(ev(`int x;\n${claim.replace('A::F', 'B::F')}`, 2).state, 'needs_cleanup', 'another definition');
+  } finally {
+    ctx.repo.show = show;
+  }
+});
+
 test('evaluate routes results', () => {
   const fn = (status, score) => ({ id: 'fn_00001', status, score, relocations: [] });
   const check = (f, extra = {}) => ({ annotationErrors: [], units: [{ file: 'src/a.cpp', compiled: true, lintErrors: [], functions: f ? [f] : [], unannotated: [], ...extra }] });

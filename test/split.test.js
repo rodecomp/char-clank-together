@@ -1,6 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { functionRegions, withoutFunctions } from '../src/server/split.js';
+import { functionRegions, withoutFunctions, definitionUnchanged } from '../src/server/split.js';
+
+test('definitionUnchanged compares one annotated definition with main', () => {
+  const claim = '// FOLDED: fn_00001\nvoid A::F()\n{\n\tg();\n}\n';
+  const base = `int x;\n\n${claim}\nint y;\n`;
+  assert.equal(definitionUnchanged(`int z;\n${base}`, 4, base), true, 'moved by an edit above it');
+  assert.equal(definitionUnchanged(base.replace(/\n/g, '\r\n'), 3, base), true, 'line endings do not count');
+  assert.equal(definitionUnchanged(base.replace('g();', 'h();'), 3, base), false, 'another body');
+  assert.equal(definitionUnchanged(base, 3, base.replace('// FOLDED: fn_00001\n', '')), false, 'the claim is new');
+  assert.equal(definitionUnchanged(base, 3, ''), false, 'a new file');
+});
 
 const file = `#include "a.h"
 

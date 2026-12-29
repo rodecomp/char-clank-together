@@ -19,7 +19,7 @@ import { changedNames, unitsMentioning, virtualNames } from './affected.js';
 import { undefinedDeclarations } from './undefined.js';
 import { sourceIncluders } from './includers.js';
 import { globalViolations } from './globals.js';
-import { functionRegions } from './split.js';
+import { functionRegions, definitionUnchanged } from './split.js';
 import { className } from './grouping.js';
 import { now, hardReferenceConflicts, recordFunctionStatus } from './db.js';
 import { returnBatch, batchAttempts, settleBatch, holdFor, finishMatched, AUTHOR_HOLD_MS } from './batches.js';
@@ -1382,12 +1382,16 @@ export class Verifier {
     // A library function main already annotates in that file (folded with project code) is not
     // the submission's doing: only adding such an annotation is refused.
     const onMain = new Map();
-    const mainHas = (e) => {
-      if (!onMain.has(e.file)) onMain.set(e.file, this.repo.show('HEAD', e.file) ?? '');
-      return new RegExp(`:\\s*${e.id}\\b`).test(onMain.get(e.file));
+    const mainText = (file) => {
+      if (!onMain.has(file)) onMain.set(file, this.repo.show('HEAD', file) ?? '');
+      return onMain.get(file);
     };
-    const annErrors = [...check.annotationErrors.filter((e) => fileSet.has(e.file) && e.severity !== 'warning' && !(e.rule === 'library' && mainHas(e))), ...foldedErrors(check, fileSet)];
-    const annWarnings = check.annotationErrors.filter((e) => fileSet.has(e.file) && e.severity === 'warning');
+    const mainHas = (e) => new RegExp(`:\\s*${e.id}\\b`).test(mainText(e.file));
+    // Nor is a wrong FOLDED claim main already has on the same code.
+    const folded = foldedErrors(check, fileSet);
+    const foldedOnMain = folded.filter((e) => files[e.file] != null && definitionUnchanged(files[e.file], e.line, mainText(e.file)));
+    const annErrors = [...check.annotationErrors.filter((e) => fileSet.has(e.file) && e.severity !== 'warning' && !(e.rule === 'library' && mainHas(e))), ...folded.filter((e) => !foldedOnMain.includes(e))];
+    const annWarnings = [...check.annotationErrors.filter((e) => fileSet.has(e.file) && e.severity === 'warning'), ...foldedOnMain];
     for (const w of annWarnings) feedback.warnings.push(`${w.file}:${w.line} ${w.message}`);
     const failed = check.units.filter((u) => !u.compiled);
     // A function defined in a header is emitted by every includer that instantiates it, sometimes
