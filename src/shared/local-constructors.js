@@ -1,15 +1,21 @@
 import { addLocalVtableCandidate } from './local-vtables.js';
 import { addLocalDataCandidate } from './local-data.js';
-import { addCompanionCandidate } from './local-companions.js';
+import { addCompanionCandidate, untagged } from './local-companions.js';
 
 // Anonymous namespace tags change across MSVC builds. This index finds candidates,
 // never bindings: two units may use the same class name for entirely different types.
 const constructorTag = name => name.startsWith('??0') && name.endsWith('QAE@XZ') && /\?A0x[\da-f]{8}@/.test(name);
 const candidateKey = name => `local-ctor:${name.replace(/\?A0x[\da-f]{8}@/g, '?A@')}`;
 
+const NAMESPACE_TAG = /\?A0x[\da-f]{8}@/;
+export const sameLocalName = (a, b) => untagged(a) === untagged(b);
+
+/** A function of an anonymous namespace by its unit: its tag depends on the machine that compiled it. */
+export const localFunctionKey = (unit, name) => (NAMESPACE_TAG.test(name) ? `local-fn:${unit}|${untagged(name)}` : null);
+
 export function decoratedNameIndex(rows) {
   const names = new Map();
-  for (const { decorated: name, id, kind, name: originalName } of rows) {
+  for (const { decorated: name, id, kind, name: originalName, unit } of rows) {
     if (!name && kind === 'vtable' && originalName?.startsWith('??_7') && !originalName.includes('?A0x')) {
       const k = `public-vtable:${originalName}`;
       names.set(k, names.has(k) ? null : id);
@@ -19,6 +25,8 @@ export function decoratedNameIndex(rows) {
     addLocalVtableCandidate(names, name, id);
     addLocalDataCandidate(names, { decorated: name, id });
     addCompanionCandidate(names, { decorated: name, id });
+    const local = kind === 'function' && unit ? localFunctionKey(unit, name) : null;
+    if (local) names.set(local, names.has(local) ? null : id);
     if (!constructorTag(name)) continue;
     const key = candidateKey(name);
     names.set(key, names.has(key) ? null : id);

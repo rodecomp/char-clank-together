@@ -687,6 +687,6 @@ export class Store extends Db {
   }
 
   nameIndex() {
-    return decoratedNameIndex(this.all("SELECT decorated, id, kind, name FROM symbols WHERE decorated IS NOT NULL OR (kind = 'vtable' AND name LIKE '??_7%')"));
+    return decoratedNameIndex(this.all("SELECT decorated, id, kind, name, unit FROM symbols WHERE decorated IS NOT NULL OR (kind = 'vtable' AND name LIKE '??_7%')"));
   }
 }

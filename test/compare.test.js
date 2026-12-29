@@ -7,6 +7,7 @@ import { parseListing } from '../src/shared/listing.js';
 import { parseAnnotations } from '../src/shared/annotations.js';
 import { compareObject, compareFunction, compareLiteral, bindAnnotations, STATUS, lcsRatio, alignBytes, sameOriginal, isDeletingDestructor, resolvedEffectiveHash, sameTarget, withInlineCatches } from '../src/shared/compare.js';
 import { reconcile } from '../src/shared/reconcile.js';
+import { decoratedNameIndex } from '../src/shared/local-constructors.js';
 
 const FILE = 'src/player.cpp';
 
@@ -68,6 +69,33 @@ test('a linked copy of a function annotated in another file is compared by its k
   // Without the recorded name, or with another ID behind it, nothing is claimed.
   assert.equal(measure(symbols(), index).functions.length, 0);
   assert.equal(measure(known, new Map([...index, [name, 'fn_00009']])).functions.length, 0);
+});
+
+test('a function no file annotates is compared by its decorated name', () => {
+  const measure = ({ known, ...options }) => {
+    const f = fixture(options);
+    const syms = symbols([
+      { id: 'fn_00001', kind: 'function', addr: FN_ADDR, size: 15, decorated: known, unit: 'src/user.cpp' },
+      { id: 'fn_00002', kind: 'function', addr: CALLEE_ADDR, size: 1, decorated: '?Callee@@YAXXZ' },
+      { id: 'gl_00001', kind: 'global', addr: GLOBAL_ADDR, size: 4, decorated: '?g_val@@3HA' },
+    ]);
+    return (file) => compareObject({ obj: new CoffObject(f.obj), listing: parseListing(f.listing), file, annotations: [], symbols: syms, nameIndex: decoratedNameIndex(syms.values()), pe: new PEImage(f.pe) });
+  };
+  const name = '??0Player@@QAE@XZ';
+  const [fn] = measure({ name, known: name })('src/user.cpp').functions;
+  assert.equal(fn.id, 'fn_00001');
+  assert.equal(fn.status, STATUS.EXACT);
+  assert.equal(fn.implicit, true);
+  assert.equal(measure({ name, known: '??0Other@@QAE@XZ' })('src/user.cpp').functions.length, 0);
+  // An anonymous namespace's tag differs between machines; the unit tells its functions apart.
+  const local = measure({ name: '?f@?A0x11111111@@YAXXZ', known: '?f@?A0x22222222@@YAXXZ', storageClass: 3 });
+  const here = local('src/user.cpp');
+  assert.equal(here.functions[0].status, STATUS.EXACT);
+  assert.equal(here.functions[0].onlyCopy, true);
+  assert.equal(here.bindings['?f@?A0x11111111@@YAXXZ'], 'fn_00001');
+  assert.equal(local('src/other.cpp').functions.length, 0);
+  // Any other static function has a name other units may use for something else.
+  assert.equal(measure({ name: '?f@@YAXXZ', known: '?f@@YAXXZ', storageClass: 3 })('src/user.cpp').functions.length, 0);
 });
 
 test('FH3 exactness depends on linked metadata, catch and unwind actions, and the dispatcher', () => {

@@ -802,11 +802,12 @@ export class Merger {
    * A function main no longer has keeps no status. Candidates are functions recorded at a unit this
    * check compiled cleanly that the unit no longer emits, or at a file `commit` no longer has; one
    * goes only when no file at `commit` annotates it any more (an inline header copy now emitted
-   * elsewhere, or code in an included .inl, stays). Its done task reopens: the work is no longer on
+   * elsewhere, or code in an included .inl, stays) and no unit defines its decorated name (it may
+   * have no line to annotate, compare.js). Its done task reopens: the work is no longer on
    * main. Skipped, held or waiting tasks keep their state.
    */
   clearRemovedStatuses(check, commit, userId) {
-    const emitted = new Set(bestResults(check).keys());
+    const emitted = new Set(check.units.flatMap((u) => u.functions.map((f) => f.id)));
     const candidates = new Set();
     for (const u of check.units) {
       if (!u.compiled || u.timedOut) continue;
@@ -843,7 +844,7 @@ export class Merger {
     const still = new Set(annotated.match(/fn_\d+/g) ?? []);
     const cleared = [];
     for (const id of candidates) {
-      if (still.has(id)) continue;
+      if (still.has(id) || this.store.get('SELECT 1 FROM symbols s JOIN unit_defs d ON d.decorated = s.decorated WHERE s.id = ?', id)) continue;
       const old = this.store.get('SELECT file, status, score, confirmed FROM func_status WHERE symbol_id = ?', id);
       this.store.run('DELETE FROM func_status WHERE symbol_id = ?', id);
       const reopened = Number(this.store.run(`UPDATE tasks SET state = 'open', updated_at = ? WHERE symbol_id = ? AND state = 'done'`, now(), id).changes) > 0;

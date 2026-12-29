@@ -210,7 +210,7 @@ export const FN_ADDR = 0x401000;
 export const CALLEE_ADDR = 0x401100;
 export const GLOBAL_ADDR = 0x405000;
 
-export function fixture({ objPatch, globalName = '?g_val@@3HA', relocsStripped = false } = {}) {
+export function fixture({ objPatch, globalName = '?g_val@@3HA', relocsStripped = false, name = '?Update@Player@@QAEXXZ', storageClass = 2 } = {}) {
   const text = Buffer.alloc(0x200, 0xcc);
   const code = Buffer.from([0x55, 0x8b, 0xec, 0xe8, 0, 0, 0, 0, 0xa1, 0, 0, 0, 0, 0x5d, 0xc3]);
   code.copy(text, 0);
@@ -243,7 +243,7 @@ export function fixture({ objPatch, globalName = '?g_val@@3HA', relocsStripped =
     ],
     symbols: [
       { name: '.text$mn', section: 1, storageClass: 3 },
-      { name: '?Update@Player@@QAEXXZ', section: 1, type: 0x20, storageClass: 2 },
+      { name, section: 1, type: 0x20, storageClass },
       { name: '?Callee@@YAXXZ', section: 0, type: 0x20, storageClass: 2 },
       { name: globalName, section: 0, storageClass: 2 },
     ],
@@ -280,7 +280,7 @@ export function fixture({ objPatch, globalName = '?g_val@@3HA', relocsStripped =
     '?Update@Player@@QAEXXZ ENDP\t\t\t\t; Player::Update',
     '_TEXT\tENDS',
     'END',
-  ].join('\r\n');
+  ].join('\r\n').replaceAll('?Update@Player@@QAEXXZ', name);
 
   const source = ['#include "player.h"', '', '// FUNCTION: fn_00001', 'int Player::Update()', '{', '    Callee();', '    return g_val;', '}', ''].join('\n');
   return { pe, obj, listing, source };

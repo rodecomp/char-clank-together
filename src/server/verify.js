@@ -204,7 +204,7 @@ export function bestResults(check, ownerOf = null, linkedOf = null) {
         }
       }
       // An implicit copy (compare.js) stands only as the copy the linker keeps.
-      if (f.implicit) continue;
+      if (f.implicit && !f.onlyCopy) continue;
       const b = best.get(f.id);
       if (!b || RANK[f.status] > RANK[b.f.status]) {
         best.set(f.id, { f, unit: u.file });

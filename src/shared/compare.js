@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import { insnAt, normalizePath } from './listing.js';
 import { FUNCTION_KINDS, hex } from './annotations.js';
 import { compareX86Handler } from './x86-eh.js';
-import { localConstructorLookup } from './local-constructors.js';
+import { localConstructorLookup, localFunctionKey, sameLocalName } from './local-constructors.js';
 import { localVtableLookup } from './local-vtables.js';
 import { createLocalDataLookup, isCountedGuard } from './local-data.js';
 import { createCompanionLookup, renamedCompanion, untagged } from './local-companions.js';
@@ -194,16 +194,26 @@ export function compareObject({ obj, listing, file, annotations, symbols, nameIn
   // file this unit may not include. The linker keeps one unit's copy (linked.js), which must be
   // measurable there: a function whose known decorated name this object defines, and that no
   // annotation bound here, is compared as the copy this unit emits.
+  // One no file annotates (an implicit constructor, a deleting destructor, a template instance: no
+  // source line to annotate) is known by its decorated name alone and compared the same way. A static
+  // function of an anonymous namespace has one copy, this unit's: it is known by unit and name.
   // Only names this object defines are looked up: symbols and nameIndex record what they read.
   const implicit = new Set();
+  const byName = [];
   const boundHere = new Set(byAnn.values());
   const annotatedIds = new Set([...byAnn.keys()].map((a) => a.id));
-  const annotationOf = new Map(annotations.filter((a) => a.kind === 'FUNCTION').map((a) => [a.id, a]));
+  const annotationOf = new Map(annotations.filter((a) => a.kind === 'FUNCTION' || a.kind === 'STUB').map((a) => [a.id, a]));
   for (const fn of objFns.values()) {
-    if (fn.isStatic || boundHere.has(fn.name)) continue;
-    const id = nameIndex.get(fn.name);
-    const a = id ? annotationOf.get(id) : null;
-    if (!a || annotatedIds.has(id) || symbols.get(id)?.decorated !== fn.name) continue;
+    const local = fn.isStatic ? localFunctionKey(file, fn.name) : null;
+    const onlyCopy = !!local;
+    if ((fn.isStatic && !onlyCopy) || boundHere.has(fn.name)) continue;
+    const id = nameIndex.get(fn.name) ?? (onlyCopy ? nameIndex.get(local) : null);
+    if (!id || annotatedIds.has(id)) continue;
+    const known = symbols.get(id)?.decorated;
+    if (known !== fn.name && !(onlyCopy && known && sameLocalName(known, fn.name))) continue;
+    let a = annotationOf.get(id);
+    if (a ? a.kind !== 'FUNCTION' || fn.isStatic : symbols.get(id).kind !== 'function') continue;
+    if (!a) byName.push((a = { id, kind: 'FUNCTION', file, line: null, onlyCopy }));
     byAnn.set(a, fn.name);
     boundHere.add(fn.name);
     implicit.add(a);
@@ -219,7 +229,7 @@ export function compareObject({ obj, listing, file, annotations, symbols, nameIn
   // object is the only identity it has.
   for (const f of objFns.values()) if (/^\?\?__[EF]\w+@\?\d\?\?\?R<lambda_\d+>@@QBE@XZ@YAXXZ$/.test(f.name)) local.set(f.name, f);
   const qualify = (name) => (local.has(name) ? `${unitObj}|${name}` : name);
-  const bindings = new Map([...found.bindings].map(([sym, id]) => [qualify(sym), id]));
+  const bindings = new Map([...found.bindings, ...byName.filter((a) => a.onlyCopy).map((a) => [byAnn.get(a), a.id])].map(([sym, id]) => [qualify(sym), id]));
   const localConstructor = localConstructorLookup(obj, objFns, pe, symbols, nameIndex, bindings);
   const localTable = localVtableLookup({ obj, functions: objFns, pe, symbols, nameIndex, bindings, unitObj, locals: local });
   const localData = createLocalDataLookup({ obj, unitObj, symbols, nameIndex, functions: objFns, bindings });
@@ -239,7 +249,7 @@ export function compareObject({ obj, listing, file, annotations, symbols, nameIn
   const folded = [];
   const inferred = [];
   // The unit's own annotations, plus header annotations that bound to code compiled here.
-  const toCompare = annotations.filter((x) => FUNCTION_KINDS.includes(x.kind) && (x.file === file || byAnn.has(x)));
+  const toCompare = [...annotations.filter((x) => FUNCTION_KINDS.includes(x.kind) && (x.file === file || byAnn.has(x))), ...byName];
   for (const a of toCompare) {
     const symbol = byAnn.get(a) ?? null;
     const sym = symbols.get(a.id);
@@ -284,7 +294,7 @@ export function compareObject({ obj, listing, file, annotations, symbols, nameIn
     const deletingDestructor = /^\?\?1/.test(symbol) && isDeletingDestructor(pe, sym.addr, sym.size);
     // Names without an ID that the reached pieces refer to are claims like the function's own.
     if (reach?.pending) inferred.push(...reach.pending.map((p) => ({ symbol: p.symbol, addr: p.actual })));
-    functions.push({ ...base, addr: sym.addr, ...r, ...(reach && { reach }), ...(damage && { selfcheck: damage }), ...(deletingDestructor && { deletingDestructor: true }), ...(implicit.has(a) && { implicit: true }), ...(namesReferences && { namesReferences: true }), asm: procText(proc) });
+    functions.push({ ...base, addr: sym.addr, ...r, ...(reach && { reach }), ...(damage && { selfcheck: damage }), ...(deletingDestructor && { deletingDestructor: true }), ...(implicit.has(a) && { implicit: true }), ...(a.onlyCopy && { onlyCopy: true }), ...(namesReferences && { namesReferences: true }), asm: procText(proc) });
   }
 
   // A function split or given another signature renames its statics, their guards and destructors,
