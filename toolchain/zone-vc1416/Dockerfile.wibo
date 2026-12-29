@@ -1,0 +1,9 @@
+# VS2017 15.9 (cl 19.16.27054) with SDK 10.0.19041 under wibo: zonedecomp's default compiler.
+# Build: docker build -f Dockerfile.wibo -t rodecomp/compiler:zone-vc1416-wibo <this folder>
+FROM rodecomp/compiler:vc1416-wibo
+USER root
+RUN rm -rf /opt/toolchain && mv /opt/vc1416 /opt/toolchain
+COPY env.sh /opt/td/env.sh
+RUN chmod -R a+rX /opt/toolchain /opt/td/env.sh
+USER 1000
+WORKDIR /job

@@ -5,23 +5,23 @@ services:
     build:
       context: ../..
       dockerfile: deploy/rodecomp/Dockerfile
-    command: [start, web, --data, /var/lib/docker/volumes/zonedecomp_data/_data]
+    command: [start, web, --data, /var/lib/docker/volumes/zonedecomp_data_0323/_data]
     environment:
       TD_GIT_AUTHOR_NAME: ragnarok-clanker
       TD_GIT_AUTHOR_EMAIL: ragnarok-clanker
     volumes:
-      - data:/var/lib/docker/volumes/zonedecomp_data/_data
+      - data:/var/lib/docker/volumes/zonedecomp_data_0323/_data
       - accounts:/var/lib/clank-accounts
     restart: unless-stopped
     init: true
   worker:
     image: zonedecomp/server:local
-    command: [start, worker, --data, /var/lib/docker/volumes/zonedecomp_data/_data]
+    command: [start, worker, --data, /var/lib/docker/volumes/zonedecomp_data_0323/_data]
     environment:
       TD_GIT_AUTHOR_NAME: ragnarok-clanker
       TD_GIT_AUTHOR_EMAIL: ragnarok-clanker
     volumes:
-      - data:/var/lib/docker/volumes/zonedecomp_data/_data
+      - data:/var/lib/docker/volumes/zonedecomp_data_0323/_data
       - accounts:/var/lib/clank-accounts
       - /var/run/docker.sock:/var/run/docker.sock
     restart: unless-stopped
@@ -88,7 +88,7 @@ services:
     restart: unless-stopped
 volumes:
   data:
-    name: zonedecomp_data
+    name: zonedecomp_data_0323
     external: true
   # Accounts and credits shared by the sites (src/server/shared-accounts.js).
   accounts:

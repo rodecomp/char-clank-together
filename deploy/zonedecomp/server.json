@@ -6,19 +6,19 @@
   "publicUrl": "https://zone.rodecomp.online",
   "accounts": {
     "file": "/var/lib/clank-accounts/accounts.sqlite",
-    "site": "zonedecomp"
+    "site": "zonedecomp-0323"
   },
   "verifyConcurrency": 1,
   "peerReviewFirstAt": 500,
   "remoteChecks": false,
   "buildTimeoutMs": 300000,
   "runners": {
-    "zone-vc110": {
+    "zone-vc1416": {
       "type": "docker",
-      "image": "rodecomp/compiler:vc110-wibo",
+      "image": "rodecomp/compiler:zone-vc1416-wibo",
       "toolchainRoot": "Z:\\opt\\toolchain",
-      "jobVolume": "zonedecomp_data",
-      "jobVolumeRoot": "/var/lib/docker/volumes/zonedecomp_data/_data",
+      "jobVolume": "zonedecomp_data_0323",
+      "jobVolumeRoot": "/var/lib/docker/volumes/zonedecomp_data_0323/_data",
       "memory": "3g",
       "cpus": 4,
       "jobs": 4
@@ -35,5 +35,7 @@
   "ghidraMaxMem": "4G",
   "submitsPerHour": 300,
   "leaseMinutes": 30,
-  "distributeToolchain": true
+  "distributeToolchain": true,
+  "requireCurrentTarget": true,
+  "compileCacheMb": 3000
 }
