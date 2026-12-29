@@ -68,6 +68,45 @@ test('an up-to-date clone or one only behind main is simply not ahead', (t) => {
   assert.equal(localCommitsOnUpstream(ws), true, 'behind is the ordinary fast-forward case');
 });
 
+test('sync follows a project that started over and keeps the old commits and files', async (t) => {
+  const { server, clone } = setup(t);
+  commit(clone, 'mine.cpp', 'local commit\n');
+  const oldHead = git(clone, 'rev-parse', 'HEAD');
+  fs.writeFileSync(path.join(clone, 'a.cpp'), 'unfinished\n');
+  fs.writeFileSync(path.join(clone, 'new.cpp'), 'untracked\n');
+  git(server, 'checkout', '-q', '--orphan', 'fresh');
+  git(server, 'rm', '-rfq', '.');
+  const head = commit(server, 'z.cpp', 'new project\n');
+  git(server, 'branch', '-M', 'fresh', 'main');
+
+  const target = Buffer.from('target');
+  const version = { id: 'v2', sha256: createHash('sha256').update(target).digest('hex'), size: target.length };
+  const http1 = http.createServer((req, res) => {
+    if (req.url === '/api/info') return res.end(JSON.stringify({ version }));
+    if (req.url.startsWith('/api/symbols')) return res.end(JSON.stringify({ version: 'v2', symbols: [] }));
+    if (req.url === '/target') return res.end(target);
+    res.writeHead(404).end();
+  });
+  await new Promise((resolve) => http1.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve) => http1.close(resolve)));
+  const ws = new Workspace(clone);
+  ws.config = { server: `http://127.0.0.1:${http1.address().port}`, target: 'v1' };
+  version.download = `${ws.config.server}/target`;
+  ws.save();
+  fs.appendFileSync(path.join(clone, '.git', 'info', 'exclude'), '\n.td/\n');
+  const running = new Workspace(clone);
+
+  const r = await sync(ws);
+  assert.equal(git(clone, 'rev-parse', 'HEAD'), head);
+  assert.deepEqual(ws.changedFiles(), []);
+  assert.equal(git(clone, 'rev-parse', r.replacedProject.branch), oldHead);
+  assert.equal(git(clone, 'show', `${r.replacedProject.stash}:a.cpp`), 'unfinished');
+  assert.equal(git(clone, 'show', `${r.replacedProject.stash}^3:new.cpp`), 'untracked');
+  running.reload();
+  assert.equal(running.config.target, 'v2', 'a running MCP server sees the new target');
+  assert.equal((await sync(ws)).replacedProject, undefined, 'only once');
+});
+
 test('sync verifies target bytes even for the same version in a dirty workspace', async (t) => {
   const { clone } = setup(t);
   const ws = new Workspace(clone);

@@ -59,6 +59,24 @@ async function session(name) {
   return { cookie: r.setCookie.split(';')[0] };
 }
 
+test('a project that moved to a new target takes work only from workspaces synced to it', async (t) => {
+  const { token } = await account('staletarget', 'contributor');
+  const claim = async (target) => {
+    const r = await fetch(`${base}/api/regions/claim`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${token}`, ...(target && { 'x-td-target': target }) }, body: JSON.stringify({ kind: 'unit', key: 'src/x.cpp' }) });
+    return { status: r.status, error: (await r.json()).error };
+  };
+  const stale = /td update, then: td sync/;
+  assert.doesNotMatch((await claim()).error ?? '', stale, 'off by default');
+  ctx.config.requireCurrentTarget = true;
+  t.after(() => { ctx.config.requireCurrentTarget = false; });
+  for (const target of [undefined, '0.9']) {
+    const r = await claim(target);
+    assert.equal(r.status, 409);
+    assert.match(r.error, stale);
+  }
+  assert.doesNotMatch((await claim('1.0')).error ?? '', stale);
+});
+
 test('an admin pause turns contributors away from claims and submissions, not from reviews; maintainers carry on', async () => {
   const contributor = await account('pausecontrib', 'contributor');
   const maintainer = await account('pausemaint', 'maintainer');

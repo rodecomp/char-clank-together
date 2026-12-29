@@ -7,9 +7,11 @@ import { pipeline } from 'node:stream/promises';
 import { ownBuild } from './update.js';
 
 export class Api {
-  constructor(server, token) {
+  /** `target`: the target version the workspace is on, sent so the server can refuse work for another. */
+  constructor(server, token, target) {
     this.server = server.replace(/\/+$/, '');
     this.token = token;
+    this.target = target;
   }
 
   async request(method, path, body, retries = method === 'GET' ? 1 : 0) {
@@ -19,7 +21,7 @@ export class Api {
     try {
       res = await fetch(this.server + path, {
         method,
-        headers: { 'content-type': 'application/json', 'x-td-build': await ownBuild(), ...(this.token ? { authorization: `Bearer ${this.token}` } : {}) },
+        headers: { 'content-type': 'application/json', 'x-td-build': await ownBuild(), ...(this.target ? { 'x-td-target': this.target } : {}), ...(this.token ? { authorization: `Bearer ${this.token}` } : {}) },
         body: body === undefined ? undefined : JSON.stringify(body),
       });
       ray = res.headers.get('cf-ray');

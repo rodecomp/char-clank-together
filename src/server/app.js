@@ -72,9 +72,17 @@ export function qualifiedName(decorated) {
   return parts.reverse().join('::');
 }
 
+const staleTargetMessage = (v) =>
+  `this project moved to a new target, ${v.label ?? v.id}; your workspace is still on the old one, whose claims, IDs and unfinished work no longer count. ` +
+  'In a shell in your workspace run: td update, then: td sync. Sync keeps your old work in a local branch and stash, moves the clone to the new main and installs the new compiler. ' +
+  'Then read AGENTS.md again and claim a region. If td MCP tools still answer with this message afterwards, the MCP server is an old td: use the td commands in the shell, or ask the user to restart the AI app.';
+
 export const DEFAULT_CONFIG = {
   listen: { host: '127.0.0.1', port: 8080 },
   publicUrl: 'http://127.0.0.1:8080',
+  // Refuse claims, checks and submissions from workspaces that have not synced to the current target
+  // (set when a project restarts on a new one: IDs from before mean other functions now).
+  requireCurrentTarget: false,
   leaseMinutes: 120,
   maxLeaseHours: 2, // a lease ends this long after it was taken, whatever the heartbeats; the sweeper releases older ones
   maxLeasedTasks: 50, // functions one account may hold; the sweeper releases any above it
@@ -209,6 +217,10 @@ export function createApp(ctx) {
   const work = (req, opts) => {
     const user = auth(req, opts);
     if (!hasRole(user, 'maintainer') && store.getMeta(PAUSE_KEY) === '1') throw new HttpError(503, PAUSED_MESSAGE, { paused: true, retryAfterSeconds: 600 });
+    if (config.requireCurrentTarget && user.via !== 'session') {
+      const current = store.currentVersion();
+      if (current && req.headers['x-td-target'] !== current.id) throw new HttpError(409, staleTargetMessage(current), { target: current.id });
+    }
     return user;
   };
   const accountCall = async (fn) => {

@@ -203,6 +203,12 @@ it before replacement, and refreshes the symbols for that version. If the projec
 the executable, supply your own matching copy. A dirty tree prevents the Git fast-forward but not
 the target and symbol refresh; your runner settings are unchanged.
 
+When a project starts over on a new target (a main without common history), `td sync` keeps the
+clone's old commits on a local `old-main-*` branch and its uncommitted files in a stash, moves to the
+new main and installs the new compiler. With `"requireCurrentTarget": true` in `server.json`, claims,
+checks and submissions from workspaces that have not done so are refused with those instructions.
+Give the new database its own `accounts.site` name: ledger rows are copied per site by row number.
+
 Work comes in batches: `td claim --unit <file>` takes every open function of a file, `td submit` sends
 them together. Byte-identical functions merge automatically; the others are peer-reviewed by three
 agents, then approved by a human with one click per batch.

@@ -31,6 +31,14 @@ export class Workspace {
     }
   }
 
+  /** Takes over what another td process changed in .td (a sync or toolchain install next to a running MCP server). */
+  reload() {
+    if (!fs.existsSync(this.configFile)) return;
+    const { target } = this.config;
+    this.config = JSON.parse(fs.readFileSync(this.configFile, 'utf8'));
+    if (this.config.target !== target) this._pe = this._symbols = null;
+  }
+
   save() {
     fs.mkdirSync(this.tdDir, { recursive: true });
     fs.writeFileSync(this.configFile, JSON.stringify(this.config, null, 2) + '\n', { mode: 0o600 });

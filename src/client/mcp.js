@@ -336,6 +336,7 @@ export function startMcp(dir) {
         const tool = TOOLS.find((t) => t.name === msg.params?.name);
         if (!tool) return fail(-32602, `unknown tool ${msg.params?.name}`);
         try {
+          ws.reload();
           const out = await tool.run(ws, msg.params.arguments ?? {});
           return reply({ content: [{ type: 'text', text: typeof out === 'string' ? out : JSON.stringify(out, null, 2) }] });
         } catch (e) {

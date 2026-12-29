@@ -20,7 +20,7 @@ import { undefinedDeclarations } from '../server/undefined.js';
 import { isPinnedVendored } from '../shared/freetext.js';
 
 export function api(ws) {
-  return new Api(ws.config.server, ws.config.token);
+  return new Api(ws.config.server, ws.config.token, ws.config.target);
 }
 
 /**
@@ -73,6 +73,7 @@ export async function setup({ server, dir, token, exe, runner, vc, sdk, image, t
     await refreshTarget(ws, info.version, log);
   }
   log(`target verified: sha256 ${info.version.sha256}`);
+  ws.config.target = info.version.id;
 
   const lock = loadToolchainLock(abs)[info.toolchain] ?? {};
   if (runner || vc || sdk || image || toolchain || !ws.config.runners?.[info.toolchain]) {
@@ -217,10 +218,18 @@ export function writeEditorCompileDb(ws) {
  * so the clone is moved to main. A local commit main does not have keeps the clone where it is.
  */
 export async function sync(ws) {
-  const { pulled, rewritten, changed } = pullMain(ws);
+  const { pulled, rewritten, changed, replaced } = pullMain(ws);
   const { version } = await api(ws).get('/api/info');
   const updated = await refreshTarget(ws, version);
   const snap = await refreshSymbols(ws, version.id);
+  // A workspace that compiles locally follows the project to a new compiler.
+  const local = Object.values(ws.config.runners ?? {}).some((r) => r?.type === 'native' || r?.type === 'wine');
+  const toolchain = pulled && local && !ws.config.runners[ws.project.toolchain] ? await toolchainInstall(ws, { log: () => {} }) : null;
+  // Recorded only once the clone is on the server's main: the server takes work for this target.
+  if (pulled && ws.config.target !== version.id) {
+    ws.config.target = version.id;
+    ws.save();
+  }
   // A newer Ghidra project on the server is only announced (it is a large download).
   let ghidra = null;
   try {
@@ -231,13 +240,42 @@ export async function sync(ws) {
     ? `not fast-forwarded: ${changed.length} uncommitted files (${changed.slice(0, 5).join(', ')}); submit or set them aside first`
     : 'could not fast-forward (local commits or conflicting changes); merge origin/main yourself';
   writeEditorCompileDb(ws);
-  return { head: ws.head(), fastForwarded: pulled, ...(rewritten && { rewrittenMain: true }), target: { version: version.id, sha256: version.sha256, updated }, symbols: snap.symbols.length, ghidra, note: pulled ? null : note };
+  return { head: ws.head(), fastForwarded: pulled, ...(rewritten && { rewrittenMain: true }), ...(replaced && { replacedProject: replaced }), ...(toolchain && { toolchain: toolchain.installed }), target: { version: version.id, sha256: version.sha256, updated }, symbols: snap.symbols.length, ghidra, note: pulled ? null : note };
+}
+
+/** Whether two commits have any history in common. */
+function related(ws, a, b) {
+  try {
+    ws.git('merge-base', a, b);
+    return true;
+  } catch (e) {
+    if (e.status === 1) return false;
+    throw e;
+  }
+}
+
+/**
+ * The server started the project over (a new target, a main without common history): nothing in the
+ * clone can be merged or submitted any more. Its commits stay on a branch and its uncommitted files
+ * in a stash, then the clone moves to the new main.
+ */
+function followReplacedMain(ws, changed) {
+  const branch = `old-main-${ws.git('rev-parse', '--short', 'HEAD')}`;
+  ws.git('branch', '-f', branch, 'HEAD');
+  let stash = null;
+  if (changed.length) {
+    ws.git('-c', 'user.name=td', '-c', 'user.email=td', 'stash', 'push', '-q', '--include-untracked', '-m', `td: work on ${branch}`);
+    stash = ws.git('rev-parse', 'stash@{0}');
+  }
+  ws.git('reset', '-q', '--hard', '@{u}');
+  return { branch, stash, note: 'the project restarted on a new target: symbol IDs, addresses and claims from before are void. Read AGENTS.md again, then claim a region. Earlier work is kept in this clone only.' };
 }
 
 /** Fetches origin and moves a clean clone to its main (see sync). */
 function pullMain(ws) {
   ws.git('fetch', '-q', 'origin');
   const changed = ws.changedFiles();
+  if (!related(ws, 'HEAD', '@{u}')) return { pulled: true, rewritten: false, changed: [], replaced: followReplacedMain(ws, changed) };
   let pulled = !changed.length;
   let rewritten = false;
   if (pulled) {
