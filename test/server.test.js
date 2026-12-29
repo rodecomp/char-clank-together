@@ -12,6 +12,7 @@ import { fixture, FN_ADDR, CALLEE_ADDR, GLOBAL_ADDR } from './helpers.js';
 import { openServer, createApp } from '../src/server/app.js';
 import { Store, now } from '../src/server/db.js';
 import { STATUS, NO_BASE_RELOC } from '../src/shared/compare.js';
+import { reopenAbandoned } from '../src/server/batches.js';
 import { reviewerStats } from '../src/server/reviewers.js';
 import { inferUnits, groupFor } from '../src/server/grouping.js';
 import { Live } from '../src/server/live.js';
@@ -1794,6 +1795,57 @@ test('regions: two agents claim one file, the first accepted candidate merges, t
   ctx.store.run(`UPDATE tasks SET state = 'done' WHERE id = ?`, taskOf(f));
   ctx.store.run('DELETE FROM region_claims');
   ctx.verifier.check = realCheck;
+});
+
+test('a function goes back to work when its last competing attempt fails, and the map says it is not on main yet', async () => {
+  const author = ctx.accounts.byName('rgfirst').id, rival = ctx.accounts.byName('rgsecond').id;
+  const v = ctx.store.currentVersion();
+  const sym = ctx.store.ensureSymbol({ kind: 'function', versionId: v.id, addr: 0x402780, size: 8, unit: 'src/region.cpp' }).symbol.id;
+  ctx.tasks.generate();
+  const task = ctx.store.get('SELECT id FROM tasks WHERE symbol_id = ?', sym).id;
+  const attempt = (user, state, competing, score = null) => {
+    const id = Number(ctx.store.run(
+      `INSERT INTO attempts (task_id, user_id, base_commit, files_json, state, score, competing, created_at) VALUES (?, ?, ?, '{}', ?, ?, ?, ?)`,
+      task, user, ctx.repo.head(), state, score, competing, Date.now(),
+    ).lastInsertRowid);
+    return ctx.store.get('SELECT * FROM attempts WHERE id = ?', id);
+  };
+  const state = () => ctx.tasks.get(task).state;
+  const inReview = () => ctx.store.run(`UPDATE tasks SET state = 'peer_review' WHERE id = ?`, task);
+  attempt(author, 'needs_cleanup', 0, 0.8);
+
+  const reviewed = attempt(rival, 'peer_review', 1, 0.75);
+  const late = attempt(rival, 'verifying', 1);
+  inReview();
+  ctx.verifier.finish(late, 'rejected', 0, { summary: 'test' });
+  assert.equal(state(), 'peer_review', 'another candidate is still in review');
+  ctx.verifier.finish(reviewed, 'needs_cleanup', 0, { summary: 'test' });
+  assert.equal(state(), 'needs_cleanup', 'the last candidate failed');
+
+  inReview();
+  ctx.verifier.withdraw(attempt(rival, 'verifying', 1));
+  assert.equal(state(), 'needs_cleanup', 'the last candidate had no code for it');
+
+  inReview();
+  const live = attempt(rival, 'peer_review', 1, 0.75);
+  assert.equal(reopenAbandoned(ctx.store), 0, 'a live candidate keeps it in flight');
+  const mapRow = async () => {
+    const app = createApp(ctx);
+    await new Promise((resolve) => app.listen(0, '127.0.0.1', resolve));
+    try {
+      const { rows } = await (await fetch(`http://127.0.0.1:${app.address().port}/api/map`)).json();
+      return rows.find((r) => r[0] === sym).slice(15);
+    } finally {
+      await new Promise((resolve) => app.close(resolve));
+    }
+  };
+  assert.deepEqual(await mapRow(), [1, 0.75], 'not on main yet, with the score of its submission');
+  ctx.store.run(`UPDATE attempts SET state = 'rejected' WHERE id = ?`, live.id);
+  assert.equal(reopenAbandoned(ctx.store), 1, 'the start-up sweep frees a stuck function');
+  assert.equal(state(), 'needs_cleanup');
+  assert.deepEqual(await mapRow(), [0, null], 'nothing on its way any more');
+  ctx.store.run('DELETE FROM attempts WHERE task_id = ?', task);
+  ctx.store.run(`UPDATE tasks SET state = 'done' WHERE id = ?`, task);
 });
 
 test('regions: unplaced functions are claimable as an address range, placed, then released', async () => {

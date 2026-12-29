@@ -29,7 +29,7 @@ const matchMap = (() => {
   let bucket = '', query = '', area = 'size', mode = 'tree', bound = false;
 
   function rowFrom(tuple, order) {
-    const [id, name, addr, size, unit, workflow, status, score, relocOnly, ourSize, differingBytes, failingReferences, excluded, measuredAt, confirmed] = tuple;
+    const [id, name, addr, size, unit, workflow, status, score, relocOnly, ourSize, differingBytes, failingReferences, excluded, measuredAt, confirmed, notOnMain, submittedScore] = tuple;
     const weight = positive(size);
     const similarity = evidence(score) && score <= 1 ? score : null;
     const kind = excluded ? 'excluded' : status === 'exact' ? 'exact' : status === 'match_unresolved' ? 'unresolved'
@@ -42,7 +42,7 @@ const matchMap = (() => {
     const measured = kind === 'unmeasured' || kind === 'excluded' ? null : similarity;
     const workflowKey = binaryGeometry.workflowKey(workflow, kind, confirmed);
     return { id, name, addr, size, unit, workflow, status, score: similarity, relocOnly, ourSize, differingBytes,
-      failingReferences, excluded, measuredAt, order, weight, gain, measured, kind, workflowKey, flow: flow(workflow) };
+      failingReferences, excluded, measuredAt, notOnMain, submittedScore, order, weight, gain, measured, kind, workflowKey, flow: flow(workflow) };
   }
 
   function node(path, name, parent) {
@@ -580,8 +580,11 @@ const matchMap = (() => {
     list.append(row);
   }
 
+  const labelOf = (row) => row.kind === 'unmeasured' && row.notOnMain ? 'Not on main yet' : labels[row.kind];
+
   function reason(row) {
-    const details = [labels[row.kind]];
+    const details = [labelOf(row)];
+    if (row.kind === 'unmeasured' && evidence(row.submittedScore)) details.push(`submission scores ${percent(row.submittedScore)}`);
     if (row.kind === 'unmeasured' && row.status === 'missing') details.push('compiler emitted no function');
     if (row.kind === 'size') details.push(`${bytes(row.size)} original → ${bytes(row.ourSize)} compiled`);
     if (row.kind === 'same') details.push(`${fmt(row.differingBytes)} differing ${row.differingBytes === 1 ? 'byte' : 'bytes'}`);
@@ -628,7 +631,7 @@ const matchMap = (() => {
         }
         const evidenceCell = el('div', null, 'match-evidence');
         const hasScore = row.score != null && needsWork.includes(row.kind) && row.kind !== 'unmeasured';
-        const badge = mark(el('span', hasScore ? percent(row.score) : labels[row.kind], 'match-status'), row.kind);
+        const badge = mark(el('span', hasScore ? percent(row.score) : labelOf(row), 'match-status'), row.kind);
         badge.title = reason(row);
         evidenceCell.append(badge);
         if (hasScore) evidenceCell.append(el('small', row.kind === 'same' || row.kind === 'size' ? reason(row) : labels[row.kind]));

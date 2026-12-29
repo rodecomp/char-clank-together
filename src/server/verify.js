@@ -22,7 +22,7 @@ import { globalViolations } from './globals.js';
 import { functionRegions, definitionUnchanged } from './split.js';
 import { className } from './grouping.js';
 import { now, hardReferenceConflicts, recordFunctionStatus } from './db.js';
-import { returnBatch, batchAttempts, settleBatch, holdFor, finishMatched, AUTHOR_HOLD_MS } from './batches.js';
+import { returnBatch, batchAttempts, settleBatch, holdFor, finishMatched, reopenAbandoned, AUTHOR_HOLD_MS } from './batches.js';
 import { analyzeInWorkers, bindGlobalsInWorkers } from './analyze.js';
 import { linkedLookup } from './linked.js';
 import { foldedErrors } from '../shared/folded.js';
@@ -1363,7 +1363,7 @@ export class Verifier {
     const expires = now() + (this.config.leaseMinutes ?? 120) * 60_000;
     this.store.tx(() => {
       this.store.run(`UPDATE attempts SET state = 'withdrawn', finished_at = ?, result_json = ? WHERE id = ?`, now(), JSON.stringify({ feedback: { summary }, unchanged }), attempt.id);
-      if (attempt.competing) return; // the task is its holder's
+      if (attempt.competing) return void reopenAbandoned(this.store, attempt.task_id); // the task is its holder's
       this.store.run(`UPDATE tasks SET state = 'leased', lease_user = ?, lease_expires = ?, lease_started = ?, updated_at = ? WHERE id = ?`, attempt.user_id, expires, now(), now(), attempt.task_id);
     });
   }
@@ -1482,6 +1482,7 @@ export class Verifier {
       // A competing candidate records a better score, but the task stays as its holder has it.
       if (attempt.competing) {
         if (better) this.store.run('UPDATE tasks SET best_score = ?, best_attempt = ?, updated_at = ? WHERE id = ?', score, attempt.id, now(), task.id);
+        if (!onTheWay) reopenAbandoned(this.store, task.id);
         this.store.event('verified', attempt.user_id, { attempt: attempt.id, state, score, competing: true });
         return;
       }

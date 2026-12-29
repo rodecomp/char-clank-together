@@ -54,6 +54,21 @@ export function dropMergeData(store, batchId) {
 // Attempts still on their way to main; the others were sent back or rejected.
 export const LIVE_STATES = ['queued', 'verifying', 'peer_review', 'in_review', 'approved', 'merging'];
 
+/**
+ * A function whose last attempt on its way to main failed goes back to work. A sent-back attempt
+ * leaves its function in flight while a competing one is pending, so that one's failure ends it.
+ * Without `taskId`: every such function.
+ */
+export function reopenAbandoned(store, taskId = null) {
+  const ph = LIVE_STATES.map(() => '?').join(',');
+  return store.run(
+    `UPDATE tasks SET state = 'needs_cleanup', updated_at = ?
+      WHERE state IN ('verifying', 'in_review', 'peer_review', 'approved', 'merging') AND (? IS NULL OR id = ?)
+        AND NOT EXISTS (SELECT 1 FROM attempts a WHERE a.task_id = tasks.id AND a.state IN (${ph}))`,
+    now(), taskId, taskId, ...LIVE_STATES,
+  ).changes;
+}
+
 /** Ends a batch whose functions were all sent back or rejected. */
 export function settleBatch(store, batchId, reason) {
   if (!batchId) return;

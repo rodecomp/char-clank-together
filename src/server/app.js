@@ -913,11 +913,17 @@ export function createApp(ctx) {
                 fs.comparison_version, fs.comparison_addr, fs.comparison_size, fs.updated_at,
                 t.state = 'done' AND EXISTS (
                   SELECT 1 FROM attempts x WHERE x.task_id = t.id AND x.state IN (${live})
-                ) AS revision_queued
+                ) AS revision_queued,
+                fs.symbol_id IS NULL AND EXISTS (
+                  SELECT 1 FROM attempts x WHERE x.task_id = t.id AND x.state IN (${live})
+                ) AS not_on_main,
+                CASE WHEN fs.symbol_id IS NULL THEN (
+                  SELECT x.score FROM attempts x WHERE x.task_id = t.id AND x.state IN (${live}) AND x.score IS NOT NULL ORDER BY x.id DESC LIMIT 1
+                ) END AS submitted_score
            FROM independent_symbol_addresses a JOIN symbols s ON s.id = a.symbol_id
            LEFT JOIN tasks t ON t.symbol_id = s.id LEFT JOIN func_status fs ON fs.symbol_id = s.id
           WHERE a.version_id = ? AND s.kind = 'function' ORDER BY a.addr`,
-        ...LIVE_STATES, version,
+        ...LIVE_STATES, ...LIVE_STATES, ...LIVE_STATES, version,
       ).map((r) => {
         const measured = mapMeasurementCurrent(r, version);
         // Old rows still have scores, but not a trustworthy size/diff breakdown.
@@ -928,7 +934,7 @@ export function createApp(ctx) {
         return [r.id, qualifiedName(r.decorated) ?? r.name, r.addr, r.size, r.unit, workflow,
           current ? r.status : null, current ? r.score : null, current ? r.reloc_only ?? 0 : 0,
           measured ? r.our_size : null, measured ? r.differing_bytes : null, measured ? r.failing_references : null, r.excluded,
-          measured ? r.updated_at : null, current ? r.confirmed ?? 0 : 0];
+          measured ? r.updated_at : null, current ? r.confirmed ?? 0 : 0, r.not_on_main, r.submitted_score];
       });
       const json = JSON.stringify(rows);
       const revision = crypto.createHash('sha256').update(JSON.stringify(version)).update(json).digest('hex');

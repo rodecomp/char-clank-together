@@ -6,7 +6,7 @@ import { hasRole } from './accounts.js';
 import { STATUS, resolvedEffectiveHash, isCompilerGenerated } from '../shared/compare.js';
 import { reconcile } from '../shared/reconcile.js';
 import { machineFailed } from '../shared/build.js';
-import { returnBatch, batchAttempts, settleBatch, retireSentBack, finishMatched, LIVE_STATES, holdFor, UNCHANGED } from './batches.js';
+import { returnBatch, batchAttempts, settleBatch, retireSentBack, finishMatched, reopenAbandoned, LIVE_STATES, holdFor, UNCHANGED } from './batches.js';
 import { withoutFunctions, functionRegions } from './split.js';
 import { addUnitsToCompileCommands, isUnit } from '../shared/project.js';
 import { duplicateDefinitions, duplicateSummary, linkedLookup, missingDefinitions, missingSummary, storeUnitDefs } from './linked.js';
@@ -37,6 +37,8 @@ export class Merger {
     try {
       if (this.repo) this.skipLinkageInstantiations(this.repo.head());
       this.finishMatchedTasks();
+      const reopened = reopenAbandoned(this.store);
+      if (reopened) this.log?.info?.(`${reopened} function(s) in flight without a live attempt reopened`);
     } catch (e) {
       this.log?.error?.(`linkage prelude sweep: ${e.message}`);
     }
