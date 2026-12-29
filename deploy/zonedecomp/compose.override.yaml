@@ -1,5 +1,5 @@
 services:
   web:
-    image: zonedecomp/server:shared-accounts-74dd44f
+    image: zonedecomp/server:guide-422012f
   worker:
     image: zonedecomp/server:shared-accounts-74dd44f
