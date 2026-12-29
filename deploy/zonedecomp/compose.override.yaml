@@ -2,4 +2,4 @@ services:
   web:
     image: zonedecomp/server:guide-422012f
   worker:
-    image: zonedecomp/server:verify-race-6908fb5
+    image: zonedecomp/server:malloca-0be92da
