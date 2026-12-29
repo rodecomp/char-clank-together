@@ -109,6 +109,21 @@ test('a persisted legacy child returns its approval to the parent instead of mer
   assert.ok(JSON.parse(f.batch().result_json).noSplit);
 });
 
+test('the static gate compares with the base commit: an #include main dropped since is not refused, a new one is', async (t) => {
+  const f = fixture(t);
+  const old = '#include "../b.h"\n' + files['src/a.cpp'];
+  f.repo.show = (commit) => (commit === 'old' ? old : files['src/a.cpp']);
+  f.verifier.check = async () => ({ check: analysis(false), rec: { conflicts: [], unknown: [] }, changedHeaders: [] });
+  const finished = [];
+  f.verifier.finish = (_attempt, _state, _score, feedback) => finished.push(feedback.summary);
+  for (const text of [old, '#include "../c.h"\n' + old]) {
+    f.store.run("UPDATE batches SET state = 'verifying', base_commit = 'old', files_json = ?", JSON.stringify({ 'src/a.cpp': text }));
+    f.store.run("UPDATE attempts SET state = 'verifying'");
+    await f.verifier.verifyBatch(f.batch());
+  }
+  assert.deepEqual(finished, ['compilation failed', 'rejected by the static gate']);
+});
+
 test('ordinary candidate compiler error still routes cleanup without baseline work', async (t) => {
   const f = fixture(t);
   f.verifier.check = async () => ({ check: analysis(false), rec: { conflicts: [], unknown: [] }, changedHeaders: [] });

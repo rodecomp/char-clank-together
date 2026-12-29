@@ -172,6 +172,7 @@ export class Maintenance {
   }
 
   async verifyAndMergeWith(batch, files, back, changesConfig) {
+    const gateBase = this.repo.isAncestor(batch.base_commit) ? batch.base_commit : 'HEAD';
     const lintErrors = lintSubmission(files, {
       allowedPaths: [...this.project.sourceDirs.map((d) => `${d}/**`), ...this.project.headerGlobs],
       configPaths: projectConfigPaths(this.project),
@@ -182,7 +183,7 @@ export class Maintenance {
       trackedPaths: this.repo.trackedPaths('HEAD'),
       allowDeletions: true,
       unitPrelude: this.project.unitPrelude,
-      baseText: (f) => this.repo.show('HEAD', f),
+      baseText: (f) => this.repo.show(gateBase, f),
     });
     if (lintErrors.length) return back('rejected by the static gate', { lintErrors });
     if (!this.repo.isAncestor(batch.base_commit)) return back(`base commit ${batch.base_commit} is not part of main; sync and resubmit`);

@@ -1177,7 +1177,9 @@ export class Verifier {
       this.store.run(`UPDATE batches SET state = 'returned', finished_at = ?, result_json = ? WHERE id = ?`, now(), JSON.stringify({ feedback }), batch.id);
     };
 
-    // Stage 0: static gate.
+    // Stage 0: static gate. What the file had on the batch's base commit is not the submission's
+    // doing, even if main dropped it since.
+    const gateBase = this.repo.isAncestor(batch.base_commit) ? batch.base_commit : 'HEAD';
     const lintErrors = lintSubmission(submitted, {
       allowedPaths: this.tasks.allowedPathsForTasks(attempts.map((a) => a.task_id)),
       limits: this.project.lintLimits,
@@ -1186,7 +1188,7 @@ export class Verifier {
       baseSize: (f) => this.repo.size('HEAD', f),
       trackedPaths: this.repo.trackedPaths('HEAD'),
       unitPrelude: this.project.unitPrelude,
-      baseText: (f) => this.repo.show('HEAD', f),
+      baseText: (f) => this.repo.show(gateBase, f),
     });
     if (lintErrors.length) return finishAll('rejected', { summary: 'rejected by the static gate', lintErrors });
     if (!this.repo.isAncestor(batch.base_commit)) return finishAll('rejected', { summary: `base commit ${batch.base_commit} is not part of main; sync and resubmit` });

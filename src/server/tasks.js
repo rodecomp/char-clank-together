@@ -331,7 +331,8 @@ export class Tasks {
 
   /**
    * An admin sends a batch through verification again that came back only because functions of main
-   * looked removed (other merges landed while it compiled) or because the server's disk was full.
+   * looked removed (other merges landed while it compiled), because the server's disk was full, or
+   * for #include and #line lines, which its base commit may have had.
    * Nothing is accepted: every gate runs again on the current main. An approved batch the full disk
    * stopped at its merge keeps its approvals and only merges again. Refused once anyone took up one
    * of its functions since.
@@ -344,16 +345,19 @@ export class Tasks {
       if (b.state !== 'returned') throw new HttpError(409, `batch ${b.id} is ${b.state}`);
       const attempts = this.store.all('SELECT * FROM attempts WHERE batch_id = ?', b.id);
       const onlyMachine = (errors) => !!errors?.length && errors.every(machineFailed);
+      const onlyDirectives = (errors) => !!errors?.length && errors.every((e) => /^#(include|line)\b/.test(e.message));
       const mergeAgain = onlyMachine(JSON.parse(b.result_json ?? '{}').mergeFailure?.feedback?.compileErrors);
       const blocking = attempts.filter((a) => {
-        const { regressions = [], compileErrors } = JSON.parse(a.result_json ?? '{}').feedback ?? {};
+        const { regressions = [], compileErrors, lintErrors } = JSON.parse(a.result_json ?? '{}').feedback ?? {};
         const removedOnly = regressions.length > 0 && regressions.every((r) => r.now === 'removed');
-        const refused = mergeAgain ? a.state === 'returned' : a.state === 'needs_cleanup' && (removedOnly || onlyMachine(compileErrors));
+        const refused = mergeAgain ? a.state === 'returned'
+          : a.state === 'rejected' ? onlyDirectives(lintErrors)
+          : a.state === 'needs_cleanup' && (removedOnly || onlyMachine(compileErrors));
         return !refused
           || !CLAIMABLE.includes(this.get(a.task_id).state)
           || this.store.get('SELECT 1 FROM attempts WHERE task_id = ? AND id > ?', a.task_id, a.id);
       });
-      if (!attempts.length || blocking.length) throw new HttpError(409, `only a batch refused for removed functions or a full disk, with none of its functions taken up since, can be rechecked (${blocking.length} of ${attempts.length} do not qualify)`);
+      if (!attempts.length || blocking.length) throw new HttpError(409, `only a batch refused for removed functions, a full disk or #include lines, with none of its functions taken up since, can be rechecked (${blocking.length} of ${attempts.length} do not qualify)`);
       if (mergeAgain) {
         for (const a of attempts) {
           this.store.run(`UPDATE attempts SET state = 'approved', result_json = json_remove(result_json, '$.returned') WHERE id = ?`, a.id);

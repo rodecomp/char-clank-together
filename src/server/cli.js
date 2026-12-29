@@ -63,7 +63,8 @@ Usage: td-server <command> [options]   (all commands accept --data <dir>, defaul
   batch accept-regressions <id> <admin> [comment]
                                          merge a batch sent back only for lower matching scores
   batch recheck <id> <admin>             verify (or merge) a batch again that was refused only for
-                                         functions that looked removed from main or for a full disk
+                                         functions that looked removed from main, for a full disk or
+                                         for #include lines
   maintenance delete-orphan-header <path> --admin NAME --reason TEXT
        --expected-head HASH --expected-blob HASH --backup-dir DIR --worker-stopped
                                          delete one unreferenced declaration-only header offline

@@ -78,6 +78,24 @@ test('an admin rechecks a batch refused only for functions that looked removed',
   assert.throws(() => tasks.recheckBatch(boss, newer.b), /do not qualify/, 'submitted again since');
 });
 
+test('a batch refused only for #include lines can be rechecked, one with another gate error cannot', () => {
+  const { store, tasks, user, batch, attempt } = fixture();
+  const ann = user('ann');
+  const boss = user('boss', 'admin');
+  let addr = 0x405000;
+  const refused = (...messages) => {
+    const b = batch(ann, 'returned');
+    const a = attempt(ann, b, (addr += 0x100), 'rejected');
+    store.run(`UPDATE tasks SET state = 'open' WHERE id = ?`, a.task);
+    store.run('UPDATE attempts SET result_json = ? WHERE id = ?', JSON.stringify({ feedback: { lintErrors: messages.map((message) => ({ file: 'src/a.cpp', line: 1, message })) } }), a.id);
+    return b;
+  };
+  const include = '#include path must be relative and inside the include directories: ../a.h';
+  assert.equal(tasks.recheckBatch(boss, refused(include, include)).state, 'queued');
+  assert.throws(() => tasks.recheckBatch(boss, refused(include, 'inline assembly is not allowed')), /do not qualify/);
+  assert.throws(() => tasks.recheckBatch(boss, refused()), /do not qualify/);
+});
+
 test('a full disk is not the fault of the code: such a batch can be rechecked, one with a compiler error cannot', () => {
   const full = '[compiler container exited with code 123]\n/job/out/a_cpp.sh: 3: printf: printf: I/O error';
   assert.equal(machineFailed({ compiled: false, log: full }), true);
