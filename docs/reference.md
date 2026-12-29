@@ -318,7 +318,9 @@ references** in a green cell’s inspector to see the symbols, offsets and origi
 
 For matching-size x86 functions, the verifier follows an MSVC FH3 handler into its
 `FuncInfo`, unwind and catch tables, and cleanup/catch functions. A proved match needs no
-handler symbol ID. Cleanup code may call or tail-jump through a linker thunk if its direct
+handler symbol ID. A name that only the handler reaches (`___CxxFrameHandler3`, a base
+destructor called by a cleanup) is settled and learned like one in the function's own code:
+by the database symbol at the address the original uses. Cleanup code may call or tail-jump through a linker thunk if its direct
 jump lands exactly at the known callee entry. A different cleanup instruction or unwind state is a mismatch; missing
 evidence or an unsupported layout leaves the reference unresolved. Existing
 map rows reflect their last recorded build, not a retroactive reclassification.

@@ -88,10 +88,13 @@ export function reconcile(check, symbols, pe = null) {
       const pending = (f.relocations ?? []).filter((r) => r.unresolved);
       // An implicit copy (compare.js) claims no names, so its references are judged here alone.
       const settled = (r) => ok.has(r.symbol) || (f.implicit && !claims.has(r.symbol) && !byDecorated.has(r.symbol));
-      const allKnown = pending.every((r) => !r.structural && settled(r) && byAddr.has(r.actual));
+      const known = (r) => settled(r) && byAddr.has(r.actual);
+      // An EH handler is never settled by its own address, only by the names its proof rests on.
+      const proven = (r) => !!r.claims && r.claims.every((c) => known(c) && (claims.get(c.symbol) ?? c.actual) === c.actual);
+      const allKnown = pending.every((r) => (r.structural ? proven(r) : known(r)));
       // An ambiguous name only means it cannot be learned; the function's own bytes and
       // references were fine, so it stays unresolved (reviewers see why) instead of failing.
-      const conflicted = pending.filter((r) => conflictSymbols.has(r.symbol)).map((r) => r.symbol);
+      const conflicted = pending.flatMap((r) => r.claims ?? [r]).filter((r) => conflictSymbols.has(r.symbol)).map((r) => r.symbol);
       if (conflicted.some((s) => wrongSymbols.has(s))) f.status = STATUS.MISMATCH;
       else if (conflicted.length) f.conflictedReferences = conflicted;
       else if (allKnown) f.status = STATUS.EXACT;

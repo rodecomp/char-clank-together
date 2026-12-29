@@ -359,8 +359,8 @@ export function recordFunctionStatus(store, f, unit, { commit, version, effectiv
       // Reconcile can mark a formerly unresolved reference as wrong without changing the score
       // or mutating the raw compiler evidence that a later retry needs.
       relocations = relocations.map((r) => {
-        const conflict = r.unresolved ? hardConflicts.get(r.symbol) : null;
-        return conflict && conflict.actual === r.actual ? { ...r, ok: false, unresolved: false, reason: conflict.message } : r;
+        const wrong = r.unresolved ? (r.claims ?? [r]).find((c) => hardConflicts.get(c.symbol)?.actual === c.actual) : null;
+        return wrong ? { ...r, ok: false, unresolved: false, reason: hardConflicts.get(wrong.symbol).message } : r;
       });
     }
     failingReferences = 0;

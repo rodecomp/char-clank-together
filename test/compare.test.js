@@ -119,11 +119,60 @@ test('FH3 exactness depends on linked metadata, catch and unwind actions, and th
   }
   const unit = check(undefined, false);
   assert.equal(unit.functions[0].status, STATUS.UNRESOLVED);
-  unit.inferred.push({ symbol: '__ehhandler$' + owner, addr: FN_ADDR + 32 });
-  reconcile({ units: [unit] }, symbols([{ id: 'fn_00003', addr: FN_ADDR + 32 }]));
-  assert.equal(unit.functions[0].status, STATUS.UNRESOLVED, 'learning an address cannot prove a handler');
+  const nameless = check(undefined, false);
+  nameless.inferred.push({ symbol: '__ehhandler$' + owner, addr: FN_ADDR + 32 });
+  const without = symbols([{ id: 'fn_00003', addr: FN_ADDR + 32 }]);
+  without.delete('fn_00002');
+  reconcile({ units: [nameless] }, without);
+  assert.equal(nameless.functions[0].status, STATUS.UNRESOLVED, 'learning an address cannot prove a handler');
+  // A name only the handler refers to is learned like one in the function's own code.
+  const rec = reconcile({ units: [unit] }, symbols());
+  assert.equal(unit.functions[0].status, STATUS.EXACT);
+  assert.ok(rec.learned.some((l) => l.decorated === '___CxxFrameHandler3' && l.id === 'fn_00002'));
+  // The database places the name elsewhere: the handler reaches the wrong function.
+  const wrong = check(undefined, false);
+  reconcile({ units: [wrong] }, symbols([{ id: 'fn_00009', kind: 'function', addr: 0x401f00, size: 1, decorated: '___CxxFrameHandler3' }]));
+  assert.equal(wrong.functions[0].status, STATUS.MISMATCH);
+  // Two addresses for one name: neither is proven.
+  const [one, other] = [check(undefined, false), check(undefined, false)];
+  other.inferred.find((x) => x.symbol === '___CxxFrameHandler3').addr += 16;
+  reconcile({ units: [one, other] }, symbols());
+  assert.equal(one.functions[0].status, STATUS.UNRESOLVED, 'ambiguous');
+  // An unknown name does not hide a difference further on.
+  assert.equal(check((t) => t[56]++, false).functions[0].status, STATUS.MISMATCH);
   assert.equal(check((t, d) => d.writeUInt32LE(1, 8)).functions[0].status, STATUS.UNRESOLVED);
   assert.equal(check(undefined, true, body.length + 1).functions[0].status, STATUS.MISMATCH);
+});
+
+test('an unnamed catch type is judged by the type name its descriptor holds', () => {
+  const owner = '?Update@Player@@QAEXXZ';
+  const sym = (name, section, value = 0, type = 0) => ({ name, section, value, type });
+  const rel = (offset, symbolIndex, type = 6) => ({ offset, symbolIndex, type });
+  const body = Buffer.from('558bec6aff6800000000c3', 'hex'), stub = Buffer.from('b800000000e900000000', 'hex');
+  const meta = Buffer.alloc(72);
+  meta.writeUInt32LE(0x19930522); meta.writeUInt32LE(1, 12); meta.writeUInt32LE(1, 48);
+  const type = (name) => Buffer.concat([Buffer.alloc(8), Buffer.from(`${name}\0`)]);
+  const obj = new CoffObject(buildCoff({ sections: [
+    { name: '.text', data: body, relocs: [rel(6, 1)] },
+    { name: '.text$x', data: stub, relocs: [rel(1, 2), rel(6, 3, 20)] },
+    { name: '.xdata$x', data: meta, characteristics: 0x40000040, relocs: [rel(16, 4), rel(52, 5), rel(60, 7), rel(68, 6)] },
+    { name: '.text$x', data: Buffer.from([0xc3]) },
+    { name: '.data$r', data: type('.?AVexception@std@@'), characteristics: 0xc0000040 },
+  ], symbols: [sym(owner, 1, 0, 32), sym('__ehhandler$' + owner, 2, 0, 32), sym('__ehfuncinfo$' + owner, 3), sym('___CxxFrameHandler3', 0),
+    sym('__tryblocktable$' + owner, 3, 36), sym('__catchsym$' + owner + '$0', 3, 56), sym('__catch$' + owner + '$0', 4, 0, 32), sym('??_R0?AVexception@std@@@8', 5)] }));
+  const f = fixture();
+  const status = (name) => {
+    const text = Buffer.alloc(0x110), data = Buffer.concat([meta, type(name), Buffer.alloc(8)]);
+    body.copy(text); text.writeUInt32LE(FN_ADDR + 32, 6);
+    stub.copy(text, 32); text.writeUInt32LE(GLOBAL_ADDR, 33); text.writeInt32LE(CALLEE_ADDR - (FN_ADDR + 42), 38);
+    text[48] = 0xc3;
+    for (const [at, ptr] of [[16, GLOBAL_ADDR + 36], [52, GLOBAL_ADDR + 56], [60, GLOBAL_ADDR + 72], [68, FN_ADDR + 48]]) data.writeUInt32LE(ptr, at);
+    const pe = new PEImage(buildPe({ sections: [{ name: '.text', rva: 0x1000, data: text }, { name: '.rdata', rva: 0x5000, data, characteristics: 0x40000040 }], relocsStripped: true }));
+    return compareObject({ obj, pe, file: FILE, listing: parseListing(f.listing), annotations: parseAnnotations(f.source, FILE).annotations,
+      symbols: symbols([{ id: 'fn_00001', addr: FN_ADDR, size: body.length }]), nameIndex: new Map([['___CxxFrameHandler3', 'fn_00002']]) }).functions[0].status;
+  };
+  assert.equal(status('.?AVexception@std@@'), STATUS.EXACT);
+  assert.equal(status('.?AVbad_alloc@std@@'), STATUS.MISMATCH);
 });
 
 test('PE reader maps addresses and base relocations', () => {

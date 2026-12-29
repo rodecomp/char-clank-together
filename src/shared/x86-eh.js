@@ -1,6 +1,7 @@
 // MSVC x86 FH3. Follow the *linked* pointers, not the layout of .text$x or .xdata$x:
 // the linker can fold actions and reorder tables. An unproved edge is not a match.
 import { relocInfo } from './coff.js';
+import { compareLiteral } from './compare.js';
 import { proveInitThreadAbort } from './init-thread-abort.js';
 import { x86InsnLength } from './x86len.js';
 
@@ -35,7 +36,10 @@ function arrayDtorCallback(fn, r, parent) {
     fn.relocs[1].symbol?.name === '??_M@YGXPAXIIP6EX0@Z@Z' && !b.readInt32LE(pos + 2);
 }
 
-export function compareX86Handler({ obj, functions, pe, known, sameCopy }, owner, handler, va, ownerVa, onUnresolved, onCatch) {
+// onClaim(name, address, funclet): called for a reference whose name has no known address. Everything
+// else about the handler is still compared, and a result that is ok then holds only if each claimed
+// name stands for its address (reconcile.js). Without it, such a reference leaves the handler unproven.
+export function compareX86Handler({ obj, functions, pe, known, sameCopy }, owner, handler, va, ownerVa, onUnresolved, onCatch, onClaim) {
   const seen = new Map();
   const active = new Map();
   const deletes = new Map();
@@ -200,6 +204,17 @@ export function compareX86Handler({ obj, functions, pe, known, sameCopy }, owner
         if (imported && (imported === name || (name.startsWith('_') && imported === name.slice(1)))) return checked;
       }
       if (expected != null) return different(`different EH target for ${s.name}`);
+      // A constant is judged by what it holds, never by a name; a section symbol names nothing.
+      const literal = r.kind === 'abs' ? obj.literal(s) : null;
+      if (literal) {
+        accounting(literal.length);
+        const same = compareLiteral(literal, target, pe, s.name);
+        return same.ok ? checked : different(`EH ${same.reason}`);
+      }
+      if (onClaim && !s.name.startsWith('.') && (r.kind === 'abs' || pe.isCode(target))) {
+        onClaim(s.name, target, fn.name);
+        return checked;
+      }
       return unknown(`unverified EH target ${s.name} at 0x${target.toString(16)} in ${fn.name}`);
     });
     active.delete(sym.index);
@@ -239,6 +254,16 @@ export function compareX86Handler({ obj, functions, pe, known, sameCopy }, owner
       }
     }
     return compare(sec.data.subarray(sym.value, sym.value + size), relocs, addr, edge);
+  }
+
+  // A type descriptor is its decorated name, after the type_info vftable and a pointer the runtime fills in.
+  function catchType(sym, addr) {
+    const sec = obj.section(sym.section);
+    if (!sec || !sym.name.startsWith('??_R0')) return unknown();
+    const end = sec.data.indexOf(0, sym.value + 8) + 1;
+    if (!end || !fileRange(addr, end - sym.value)) return unknown();
+    accounting(end - sym.value);
+    return pe.read(addr + 8, end - sym.value - 8).equals(sec.data.subarray(sym.value + 8, end)) ? checked : different('different EH catch type');
   }
 
   // The states the function's own code can put in [ebp-4], or null when that is not provable:
@@ -341,8 +366,9 @@ export function compareX86Handler({ obj, functions, pe, known, sameCopy }, owner
           return record(handlers.symbol, count * 16, list, (field, target, offset) => {
             if (field.kind !== 'abs' || offset) return unknown();
             if (field.offset % 16 === 12 && field.symbol.name.startsWith(`__catch$${parent.name}$`)) return code(field.symbol, target, parent, parentAddr, depth + 1);
+            if (field.offset % 16 !== 4) return unknown();
             const expected = known(field.symbol.name);
-            if (field.offset % 16 !== 4 || expected == null) return unknown();
+            if (expected == null) return catchType(field.symbol, target);
             return expected === target ? checked : different('different EH catch type');
           }, at => ({ 4: false, 12: true })[at % 16]);
         }, at => at % 20 === 16 ? true : undefined);

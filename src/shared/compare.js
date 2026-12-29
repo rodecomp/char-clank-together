@@ -228,7 +228,7 @@ export function compareObject({ obj, listing, file, annotations, symbols, nameIn
   const resolve = (name) => bindings.get(name) ?? (isCountedGuard(name) ? localData(name) : null) ?? nameIndex.get(name) ?? localConstructor(name) ?? localTable(name) ?? localData(name) ?? companion(name);
   const withLocalNames = (fn) =>
     fn.relocs.some((r) => local.has(r.symbol?.name)) ? { ...fn, relocs: fn.relocs.map((r) => (local.has(r.symbol?.name) ? { ...r, symbol: { ...r.symbol, name: qualify(r.symbol.name) } } : r)) } : fn;
-  const eh = !obj.is64 && !pe.is64 ? { obj, functions: objFns, pe, known: (name) => symbols.get(resolve(qualify(name)))?.addr } : null;
+  const eh = !obj.is64 && !pe.is64 ? { obj, functions: objFns, pe, qualify, known: (name) => symbols.get(resolve(qualify(name)))?.addr } : null;
   if (eh) {
     eh.proveCode = createLocalCodeProof({ ...eh, symbols, sizeAt });
     eh.sameCopy = (expected, actual) => !!sizeAt && sameTarget(pe, { addr: expected, size: sizeAt(expected) }, actual, sizeAt);
@@ -612,10 +612,19 @@ export function compareFunction({ fn, addr, origSize, pe, resolve, symbols, proc
 
     if (eh && ok && lined && symName === `__ehhandler$${fn.name}` && (target?.addr == null || target.addr === actual)) {
       let missing;
+      // Names without an address that only the handler, its tables or its funclets refer to: claims
+      // like the function's own unnamed references, settled with them (reconcile.js).
+      const named = new Map();
       const proof = origSize === ours.length && r.kind === 'abs' && addend === 0
-        ? compareX86Handler(eh, fn, r.symbol, actual, addr, reason => { missing = reason; }) : null;
+        ? compareX86Handler(eh, fn, r.symbol, actual, addr, reason => { missing = reason; }, undefined, (name, at, where) => {
+          named.set(`${name}@${at}`, { symbol: eh.qualify(name), actual: at });
+          missing ??= `unverified EH target ${name} at 0x${at.toString(16)} in ${where}`;
+        }) : null;
+      const claims = proof?.ok ? [...named.values()] : [];
+      for (const c of claims) inferred.push({ symbol: c.symbol, addr: c.actual });
       relocResults.push({ offset: r.offset, symbol: symName, id, actual, ok: proof?.ok ?? true,
-        unresolved: !proof, structural: true, reason: proof?.reason ?? (proof ? null : missing ?? (!origSize
+        unresolved: !proof || claims.length > 0, structural: true, ...(claims.length && { claims }),
+        reason: proof?.reason ?? (proof && !claims.length ? null : missing ?? (!origSize
           ? 'original function size unknown; cannot verify handler ownership at this offset' : 'unverified x86 EH handler or metadata')) });
       note(r, symName, target, addend, proof?.ok ? actual : null);
       continue;

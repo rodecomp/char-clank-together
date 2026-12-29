@@ -48,8 +48,8 @@ export const BUILD_READY = "COALESCE(json_extract(result_json, '$.buildRetry.ret
 export const encodeCheck = (value) => gzipSync(JSON.stringify(value), { level: 6 });
 export const decodeCheck = (stored) => JSON.parse(typeof stored === 'string' ? stored : gunzipSync(stored).toString('utf8'));
 
-const CHECK_FORMAT = 5;
-const LEGACY_CHECK_FORMATS = new Set([3, 4]);
+const CHECK_FORMAT = 6;
+const LEGACY_CHECK_FORMATS = new Set([3, 4, 5]);
 
 /**
  * A unit the compiler crashed on (fatal error C1001, internal compiler error): under wine the
