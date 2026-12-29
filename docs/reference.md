@@ -70,6 +70,11 @@ With `pushRemote`, synchronization still requires idle verification, merge and r
 lanes. A successful fetch admits the queued submissions captured before it started and gives
 ready merges a turn. Submissions arriving during the fetch wait for the next synchronization.
 
+When a merge changes files a verification compiled while it was running, and the result shows
+regressions or changed neighbours, the batch goes back to `queued` and is checked again on the new
+main: functions merged in between are never counted as removed by it. The same happens when any
+merge lands while the recorded statuses are being measured again on main.
+
 `batch_checks` retains expanded merge results, not only the initial verification. Each entry
 records the compile-start commit, submitted overrides and comparison context. A retry recompiles
 changed source/dependency units and failed units; split children retain their own evidence.

@@ -442,13 +442,7 @@ export class Merger {
     if (retryRequired) return retry('main changed before dependency coverage could be rechecked');
     // Another merge may have committed while this one compiled. If it touched anything this check
     // compiled against, the result is stale: back in line, and the next try recompiles that part.
-    if (this.repo.head() !== startHead) {
-      const changed = new Set(this.repo.git(['diff', '--name-only', startHead, 'HEAD']).split('\n').filter(Boolean));
-      const touched = Object.keys(merged.files).some((f) => changed.has(f)) || check.units.some((u) => changed.has(u.file) || (u.includes ?? []).some((h) => changed.has(h)));
-      if (touched) {
-        return retry();
-      }
-    }
+    if (this.verifier.mainMoved(startHead, check, merged.files)) return retry();
     const baselineHead = this.repo.head();
     try {
       if (check.units.every((u) => u.compiled)) await this.verifier.refreshBaselines(check, merged.files, `merge-${batch.id}`);

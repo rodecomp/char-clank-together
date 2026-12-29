@@ -479,6 +479,79 @@ test('main advancing during baseline refresh retries instead of committing unche
   assert.equal(ctx.store.get('SELECT state FROM attempts WHERE batch_id = ?', id).state, 'approved');
 });
 
+// The check compiles main as it was when it started; `land` is what other merges do meanwhile.
+function racingVerification(t, submittedOther = null) {
+  const r = repositories(t);
+  const { ctx, batch } = serverFixture(t, r);
+  ctx.config.pushRemote = null;
+  const annotated = (id) => `// FUNCTION: ${id}\nint ${id}() { return 1; }\n`;
+  const base = r.commit(r.local, { 'src/other.cpp': annotated('fn_800') });
+  const record = (id) => {
+    ctx.store.run(`INSERT INTO symbols (id, kind, unit, created_at) VALUES (?, 'function', 'src/other.cpp', ?)`, id, now());
+    ctx.store.run(`INSERT INTO func_status (symbol_id, file, status, score, code_hash, commit_hash, updated_at) VALUES (?, 'src/other.cpp', 'exact', 1, ?, ?, 0)`, id, id, r.repo.head());
+  };
+  record('fn_800');
+  const files = { 'src/base.cpp': `int base_value;\n${annotated('fn_1')}`, ...(submittedOther !== null && { 'src/other.cpp': submittedOther }) };
+  const id = batch('code', base, files);
+  assert.equal(id, 1);
+  // The race is judged after the gates; removing an annotation is refused by one of them.
+  ctx.verifier.droppedAnnotations = () => [];
+  let landing = [];
+  ctx.verifier.check = async (overrides) => {
+    const units = ['src/base.cpp', 'src/other.cpp'].map((file) => {
+      const text = overrides[file] ?? r.repo.show('HEAD', file);
+      const functions = [...text.matchAll(/FUNCTION: (fn_\d+)/g)].map(([, fn]) => ({ id: fn, file, status: 'exact', score: 1, codeHash: fn, relocations: [] }));
+      return { file, compiled: true, includes: [], functions, inferred: [], bindings: {}, lintErrors: [], unannotated: [], errors: [] };
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    landing.shift()?.();
+    return { check: { annotationErrors: [], units }, rec: { conflicts: [], unknown: [] }, symbols: new Map(), changedHeaders: [] };
+  };
+  // One callback per compile: the submission's, then the baseline's.
+  const verify = async (...during) => {
+    landing = during;
+    ctx.store.run(`UPDATE batches SET state = 'verifying' WHERE id = ?`, id);
+    ctx.store.run(`UPDATE attempts SET state = 'verifying' WHERE batch_id = ?`, id);
+    await ctx.verifier.verifyBatch(ctx.store.get('SELECT * FROM batches WHERE id = ?', id));
+    const attempt = ctx.store.get('SELECT state, result_json FROM attempts WHERE batch_id = ?', id);
+    return { batch: ctx.store.get('SELECT state FROM batches WHERE id = ?', id).state, attempt: attempt.state,
+      regressions: JSON.parse(attempt.result_json ?? '{}').feedback?.regressions?.map((x) => [x.id, x.now]) ?? null };
+  };
+  return { r, annotated, record, verify, cycles: () => ctx.store.get('SELECT cleanup_cycles FROM tasks').cleanup_cycles };
+}
+
+test('functions merged while a batch verifies are not blamed on it: it is checked again', async (t) => {
+  const f = racingVerification(t);
+  const first = await f.verify(() => {
+    f.r.commit(f.r.local, { 'src/other.cpp': f.annotated('fn_800') + f.annotated('fn_900') });
+    f.record('fn_900');
+  });
+  assert.deepEqual(first, { batch: 'queued', attempt: 'queued', regressions: null });
+  assert.equal(f.cycles(), 0);
+  assert.deepEqual(await f.verify(), { batch: 'open', attempt: 'approved', regressions: [] });
+});
+
+test('a real regression still comes back, at once when main moved elsewhere', async (t) => {
+  const f = racingVerification(t, 'int nothing;\n');
+  const result = await f.verify(() => f.r.commit(f.r.local, { 'src/unrelated.cpp': 'int unrelated;\n' }));
+  assert.equal(result.attempt, 'needs_cleanup');
+  assert.deepEqual(result.regressions, [['fn_800', 'removed']]);
+});
+
+test('a merge during the baseline refresh discards it, so the batch is checked again', async (t) => {
+  const f = racingVerification(t, 'int nothing;\n');
+  const first = await f.verify(() => {}, () => f.r.commit(f.r.local, { 'src/unrelated.cpp': 'int unrelated;\n' }));
+  assert.deepEqual(first, { batch: 'queued', attempt: 'queued', regressions: null });
+  const second = await f.verify();
+  assert.deepEqual([second.attempt, second.regressions], ['needs_cleanup', [['fn_800', 'removed']]]);
+});
+
+test('main moving under a batch without findings does not delay its verdict', async (t) => {
+  const f = racingVerification(t);
+  const result = await f.verify(() => f.r.commit(f.r.local, { 'src/other.cpp': `${f.annotated('fn_800')}int more;\n` }));
+  assert.deepEqual(result, { batch: 'open', attempt: 'approved', regressions: [] });
+});
+
 test('a selected merge superseded during compilation is settled without resurrecting its task', async (t) => {
   const r = repositories(t);
   const { ctx, batch } = serverFixture(t, r);

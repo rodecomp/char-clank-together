@@ -1151,6 +1151,16 @@ export class Verifier {
     return false;
   }
 
+  /**
+   * Whether main has changed, since `startHead`, anything `check` compiled or `files` replaces: the
+   * recorded statuses then describe newer code than the check built, and the two cannot be compared.
+   */
+  mainMoved(startHead, check, files) {
+    if (this.repo.head() === startHead) return false;
+    const changed = new Set(this.repo.git(['diff', '--name-only', startHead, 'HEAD']).split('\n').filter(Boolean));
+    return Object.keys(files).some((f) => changed.has(f)) || check.units.some((u) => changed.has(u.file) || (u.includes ?? []).some((h) => changed.has(h)));
+  }
+
   async verifyBatch(batch) {
     // Superseded while it waited (a competing candidate merged first): nothing to judge.
     const attempts = batchAttempts(this.store, batch.id).filter((a) => a.state === 'verifying' || a.state === 'queued');
@@ -1195,6 +1205,7 @@ export class Verifier {
         undefinedFunctions: undefinedNames,
       });
     }
+    const startHead = this.repo.head();
     const merged = this.repo.mergeOntoHead(batch.base_commit, submitted);
     if (merged.conflicts.length) return finishAll('needs_cleanup', { summary: 'your change conflicts with newer work on main; sync, merge and resubmit', conflicts: merged.conflicts });
     const globalErrors = this.globalsGate(merged.files, this.repo.head());
@@ -1204,6 +1215,16 @@ export class Verifier {
     // Verify fast: the submitted units (enough to judge and route every submitted function). The
     // units that only include a changed header are compiled when the batch merges.
     const { check, rec, symbols, changedHeaders, cacheSnapshot } = await this.check(merged.files, `batch-${batch.id}`, { dependents: false, targets: attempts.map((a) => a.symbol_id) });
+    const targets = new Set(attempts.map((a) => a.symbol_id));
+    const ownUnits = this.ownUnitsOf(attempts);
+    const changesOutside = () => this.changedOutside(check, merged.files, targets, batch.user_id, ownUnits);
+    const allCompiled = check.units.every((u) => u.compiled);
+    // Another merge landed while this compiled: what it added or improved looks removed or worsened
+    // here. Without such a finding the verdict stands; the merge checks against its own main anyway.
+    // Any commit during a baseline refresh discards the refresh (remeasure): the records may be stale.
+    let baselineHead = null;
+    const outdated = () => allCompiled && ((baselineHead !== null && this.repo.head() !== baselineHead) || this.mainMoved(startHead, check, merged.files))
+      && (this.regressions(check, merged.files).length > 0 || changesOutside().length > 0);
     try {
       const crashes = this.store.get(`SELECT json_extract(result_json, '$.buildRetry.crashes') AS n FROM batches WHERE id = ?`, batch.id)?.n ?? 0;
       const crashed = check.units.some(compilerCrashed) && crashes < MAX_CRASH_RETRIES;
@@ -1212,7 +1233,10 @@ export class Verifier {
         if (crashed) e.diagnostic.crashes = crashes + 1;
         throw e;
       }
-      if (check.units.every((u) => u.compiled)) await this.refreshBaselines(check, merged.files, `batch-${batch.id}`);
+      if (allCompiled && !outdated()) {
+        baselineHead = this.repo.head();
+        await this.refreshBaselines(check, merged.files, `batch-${batch.id}`);
+      }
     } catch (e) {
       if (!(e instanceof BuildRetryError)) throw e;
       deferBuild(this.store, batch.id, e);
@@ -1221,9 +1245,15 @@ export class Verifier {
     // Cancelled by its author while it compiled (td cancel): nothing to record.
     if (this.store.get('SELECT state FROM batches WHERE id = ?', batch.id)?.state !== 'verifying') return;
     clearBuildRetry(this.store, batch.id);
-    const targets = new Set(attempts.map((a) => a.symbol_id));
-    const ownUnits = this.ownUnitsOf(attempts);
-    const outside = this.changedOutside(check, merged.files, targets, batch.user_id, ownUnits);
+    if (outdated()) {
+      this.store.tx(() => {
+        this.store.run(`UPDATE batches SET state = 'queued' WHERE id = ?`, batch.id);
+        this.store.run(`UPDATE attempts SET state = 'queued' WHERE batch_id = ? AND state = 'verifying'`, batch.id);
+      });
+      this.log.info(`batch ${batch.id}: main changed while verifying; checking again`);
+      return;
+    }
+    const outside = changesOutside();
     // A refactor that edits other units merges whole: a renamed function without its callers
     // (or the reverse) would not link.
     if (this.crossUnit(submitted, ownUnits)) {
