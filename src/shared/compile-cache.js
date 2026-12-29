@@ -26,7 +26,7 @@ import crypto from 'node:crypto';
 // 3: entries before it could miss headers reached through a mixed-separator path (projectIncludes).
 const VERSION = 3;
 const MAX_ENTRIES_PER_MANIFEST = 8;
-const PRUNE_EVERY_MS = 60 * 60_000;
+const PRUNE_EVERY_MS = 10 * 60_000;
 
 export function cacheDir() {
   const v = process.env.TD_COMPILE_CACHE;
@@ -213,7 +213,7 @@ export class CompileCache {
     }
   }
 
-  /** Drops least recently used outputs above the size cap; runs at most hourly per machine. */
+  /** Drops least recently used outputs above the size cap; runs at most every ten minutes per machine. */
   prune() {
     if (!this.enabled) return;
     const stamp = path.join(this.dir, 'pruned');
