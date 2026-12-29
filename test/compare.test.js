@@ -98,6 +98,38 @@ test('a function no file annotates is compared by its decorated name', () => {
   assert.equal(measure({ name: '?f@@YAXXZ', known: '?f@@YAXXZ', storageClass: 3 })('src/user.cpp').functions.length, 0);
 });
 
+test('a function no file annotates names what it references only as the copy the linker keeps', () => {
+  const name = '??0Player@@QAE@XZ';
+  const f = fixture({ name, globalName: '??_7Player@@6B@' });
+  const syms = symbols([
+    { id: 'fn_00001', kind: 'function', addr: FN_ADDR, size: 15, decorated: name },
+    { id: 'fn_00002', kind: 'function', addr: CALLEE_ADDR, size: 1, decorated: '?Callee@@YAXXZ' },
+  ]);
+  syms.delete('gl_00001');
+  const measure = () => compareObject({ obj: new CoffObject(f.obj), listing: parseListing(f.listing), file: 'src/user.cpp', annotations: [], symbols: syms, nameIndex: decoratedNameIndex(syms.values()), pe: new PEImage(f.pe) });
+  const kept = measure();
+  assert.equal(kept.functions[0].status, STATUS.UNRESOLVED);
+  assert.deepEqual(kept.inferred, []);
+  assert.deepEqual(reconcile({ units: [kept] }, syms, null, () => 'src/user.cpp').unknown, [{ decorated: '??_7Player@@6B@', addr: GLOBAL_ADDR }]);
+  assert.deepEqual(reconcile({ units: [measure()] }, syms, null, () => 'src/other.cpp').unknown, []);
+  assert.deepEqual(reconcile({ units: [measure()] }, syms).unknown, []);
+});
+
+test('std::piecewise_construct is compared as the empty tag it is, wherever its unit keeps it', () => {
+  const name = '?piecewise_construct@std@@3Upiecewise_construct_t@1@B';
+  const obj = new CoffObject(buildCoff({
+    sections: [{ name: '.rdata', data: Buffer.from([7, 0, 0, 0, 9, 0, 0, 0]), characteristics: 0x40000040 }],
+    symbols: [{ name, section: 1, value: 1, storageClass: 3 }, { name: '?other@@3HB', section: 1, value: 4, storageClass: 3 }],
+  }));
+  const [tag, other] = obj.symbols;
+  const bytes = obj.literal(tag);
+  assert.deepEqual([...bytes], [0]);
+  assert.equal(obj.literal(other), null);
+  const pe = new PEImage(fixture().pe);
+  assert.equal(compareLiteral(bytes, GLOBAL_ADDR, pe, name).ok, true);
+  assert.equal(compareLiteral(bytes, FN_ADDR, pe, name).ok, false);
+});
+
 test('FH3 exactness depends on linked metadata, catch and unwind actions, and the dispatcher', () => {
   const owner = '?Update@Player@@QAEXXZ';
   const sym = (name, section, value = 0, type = 0) => ({ name, section, value, type });

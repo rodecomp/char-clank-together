@@ -13,10 +13,13 @@ import { REACH, reachVerdict } from './reach.js';
  * @param {Map<string,object>} symbols       ID -> symbol (with addr for the current version)
  * @param {import('./pe.js').PEImage} [pe]   the original: a reference through a thunk or to an
  *                                           EH-only copy of a named function is not a conflict
+ * @param {(id: string, decorated: string) => string|null} [linkedOf]  the unit whose copy the linker
+ *                                           keeps: of a function no file annotates, only that copy
+ *                                           names what it references
  * @returns {{learned: Array<{decorated, id, addr}>, renamed: Array<{decorated, old, id, addr}>, unknown: Array<{decorated, addr}>, conflicts: string[]}}
  *          renamed: compiler-generated names main no longer emits, and what they are called now
  */
-export function reconcile(check, symbols, pe = null) {
+export function reconcile(check, symbols, pe = null, linkedOf = () => null) {
   const byAddr = new Map();
   const byDecorated = new Map();
   const sizes = new Map();
@@ -38,6 +41,10 @@ export function reconcile(check, symbols, pe = null) {
     for (const x of u.inferred) {
       addClaim(claims, conflicts, x.symbol, x.addr);
       if (x.renames) renames.set(x.symbol, x.renames);
+    }
+    for (const f of u.functions) {
+      if (!f.names || linkedOf(f.id, f.symbol) !== u.file) continue;
+      for (const x of f.names) addClaim(claims, conflicts, x.symbol, x.addr);
     }
   }
 

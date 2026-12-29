@@ -44,6 +44,9 @@ const RELOCS = {
 
 export const LITERAL_RE = /^(\?\?_C@|__real@|__xmm@|__mask@|__ymm@)/;
 
+// The library's empty tag object: every unit has its own, one zero byte that nothing reads.
+const EMPTY_TAG_RE = /^\?piecewise_construct@std@@3U/;
+
 /** How a relocation of `type` on `machine` patches the code ({kind, width, bias}). */
 export function relocInfo(machine, type) {
   return RELOCS[machine]?.[type] ?? { kind: 'other', width: 0 };
@@ -277,8 +280,13 @@ export class CoffObject {
   /**
    * Bytes of a constant defined in this object (string literal ??_C@..., __real@/__xmm@/__mask@
    * floating-point and SIMD constants), or null. Each such constant is its own COMDAT section.
+   * std::piecewise_construct counts as one: it shares its section, and is the one byte it takes.
    */
   literal(symbol) {
+    if (symbol && symbol.section > 0 && EMPTY_TAG_RE.test(symbol.name)) {
+      const sec = this.section(symbol.section);
+      return sec && !sec.isCode && symbol.value < sec.data.length ? sec.data.subarray(symbol.value, symbol.value + 1) : null;
+    }
     if (!symbol || symbol.section <= 0 || !LITERAL_RE.test(symbol.name)) return null;
     const sec = this.section(symbol.section);
     if (!sec || sec.isCode || sec.relocs.length) return null;

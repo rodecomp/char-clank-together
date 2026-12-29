@@ -285,16 +285,20 @@ export function compareObject({ obj, listing, file, annotations, symbols, nameIn
     };
     const { r, reach } = judge(pe);
     const damage = selfcheck && r.status !== STATUS.MISMATCH ? selfcheckFunction({ pe, addr: sym.addr, length: fn.bytes.length, judge, stride: selfcheck.stride }) : null;
-    // An implicit copy only measures the linked candidate; names are learned from annotated code.
-    if (!implicit.has(a)) inferred.push(...r.inferred);
+    // A copy of a function another file annotates only measures the linked candidate: names are learned
+    // from the annotated code. A function no file annotates has no other source for them; which unit's
+    // copy the linker keeps is known later, so its names travel with it (reconcile.js).
+    const unannotatedCopy = implicit.has(a) && byName.includes(a);
+    if (!implicit.has(a) || a.onlyCopy) inferred.push(...r.inferred);
+    const names = unannotatedCopy && !a.onlyCopy && r.inferred.length ? dedupeInferred(r.inferred) : null;
     // A mismatch that names what it references (onlySwappedAddends) is measured again once the
     // names are stored, like a match_unresolved function (verify.js remeasureUnresolved).
-    const namesReferences = r.status === STATUS.MISMATCH && r.inferred.length > 0 && !implicit.has(a);
+    const namesReferences = r.status === STATUS.MISMATCH && r.inferred.length > 0 && (!implicit.has(a) || unannotatedCopy);
     delete r.inferred;
     const deletingDestructor = /^\?\?1/.test(symbol) && isDeletingDestructor(pe, sym.addr, sym.size);
     // Names without an ID that the reached pieces refer to are claims like the function's own.
     if (reach?.pending) inferred.push(...reach.pending.map((p) => ({ symbol: p.symbol, addr: p.actual })));
-    functions.push({ ...base, addr: sym.addr, ...r, ...(reach && { reach }), ...(damage && { selfcheck: damage }), ...(deletingDestructor && { deletingDestructor: true }), ...(implicit.has(a) && { implicit: true }), ...(a.onlyCopy && { onlyCopy: true }), ...(namesReferences && { namesReferences: true }), asm: procText(proc) });
+    functions.push({ ...base, addr: sym.addr, ...r, ...(reach && { reach }), ...(damage && { selfcheck: damage }), ...(deletingDestructor && { deletingDestructor: true }), ...(implicit.has(a) && { implicit: true }), ...(a.onlyCopy && { onlyCopy: true }), ...(names && { names }), ...(namesReferences && { namesReferences: true }), asm: procText(proc) });
   }
 
   // A function split or given another signature renames its statics, their guards and destructors,

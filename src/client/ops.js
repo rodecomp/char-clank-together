@@ -359,7 +359,7 @@ export async function check(ws, files, { wait = true, includers = false, strict 
     strict,
     selfcheck,
   });
-  const rec = reconcile(result, ws.symbols, ws.pe);
+  const rec = reconcile(result, ws.symbols, ws.pe, (id) => ws.symbols.get(id)?.linked_unit ?? null);
   const summary = markCopies(summarizeCheck(result, rec, new Set(targets)), ws.symbols);
   const missing = undefinedFunctions(ws, targets);
   return missing.length ? { ...summary, undefinedFunctions: missing } : summary;

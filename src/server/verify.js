@@ -49,8 +49,8 @@ export const BUILD_READY = "COALESCE(json_extract(result_json, '$.buildRetry.ret
 export const encodeCheck = (value) => gzipSync(JSON.stringify(value), { level: 6 });
 export const decodeCheck = (stored) => JSON.parse(typeof stored === 'string' ? stored : gunzipSync(stored).toString('utf8'));
 
-const CHECK_FORMAT = 6;
-const LEGACY_CHECK_FORMATS = new Set([3, 4, 5]);
+const CHECK_FORMAT = 7;
+const LEGACY_CHECK_FORMATS = new Set([3, 4, 5, 6]);
 
 /**
  * A unit the compiler crashed on (fatal error C1001, internal compiler error): under wine the
@@ -600,7 +600,7 @@ export class Verifier {
       // Reconciliation mutates statuses; retries must start with compiler analysis, not a prior
       // batch-wide upgrade whose supporting unit may have changed.
       for (const u of check.units) for (const f of u.functions) f.comparisonStatus = f.status;
-      const rec = reconcile(check, symbols, this.getPe?.() ?? null);
+      const rec = reconcile(check, symbols, this.getPe?.() ?? null, linkedLookup(this.store, this.project, check));
       return { check, rec, symbols, changedHeaders, units: [...units], cacheSnapshot };
     } finally {
       if (!this.config.keepJobDirs) fs.rmSync(jobDir, { recursive: true, force: true });
@@ -850,11 +850,11 @@ export class Verifier {
       const order = part.check.analysisOrder ?? [...required];
       const check = { annotationErrors: part.check.annotationErrors, analysisNames: part.check.analysisNames, units: order.filter((file) => byFile.has(file)).map((file) => byFile.get(file)) };
       for (const u of check.units) for (const f of u.functions) if (f.comparisonStatus) { f.status = f.comparisonStatus; delete f.conflictedReferences; }
-      result = { ...part, check, rec: reconcile(check, this.store.symbolMap(this.store.currentVersion().id), this.getPe?.() ?? null), reused: reused.length, compiled };
+      result = { ...part, check, rec: reconcile(check, this.store.symbolMap(this.store.currentVersion().id), this.getPe?.() ?? null, linkedLookup(this.store, this.project, check)), reused: reused.length, compiled };
     } else {
       const check = { ...saved.check, annotationErrors: snapshot.annotationErrors };
       for (const u of check.units) for (const f of u.functions) if (f.comparisonStatus) { f.status = f.comparisonStatus; delete f.conflictedReferences; }
-      result = { check, rec: reconcile(check, this.store.symbolMap(this.store.currentVersion().id), this.getPe?.() ?? null),
+      result = { check, rec: reconcile(check, this.store.symbolMap(this.store.currentVersion().id), this.getPe?.() ?? null, linkedLookup(this.store, this.project, check)),
         changedHeaders: Object.keys(files).filter((f) => !isUnit(f)), cacheSnapshot: snapshot, reused: saved.check.units.length, compiled: 0 };
     }
     this.rememberCheck(batch.id, result);
