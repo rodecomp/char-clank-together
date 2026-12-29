@@ -200,11 +200,15 @@ export class Regions {
       let room = this.tasks.maxLeased - held;
       const head = this.repo.head();
       const leased = [];
+      let overLimit = 0; // open functions left unleased because the account holds the maximum
       for (const m of members) {
-        if (room <= 0) break;
         if (!CLAIMABLE.includes(m.state)) continue;
         const t = this.store.get('SELECT preferred_user, preferred_until FROM tasks WHERE id = ?', m.id);
         if (t.preferred_user && t.preferred_user !== user.id && t.preferred_until > now()) continue;
+        if (room <= 0) {
+          overLimit++;
+          continue;
+        }
         this.store.run(`UPDATE tasks SET state = 'leased', lease_user = ?, lease_expires = ?, lease_started = ?, lease_base_commit = ?, updated_at = ? WHERE id = ?`, user.id, expires, now(), head, now(), m.id);
         leased.push(m.id);
         room--;
@@ -214,6 +218,7 @@ export class Regions {
       return {
         region: { kind, key },
         leased,
+        overLimit,
         functions: members.map((m) => ({
           taskId: m.id,
           symbol: m.symbol_id,

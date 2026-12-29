@@ -1720,9 +1720,24 @@ test('regions: two agents claim one file, the first accepted candidate merges, t
   const region = list.regions.find((r) => r.key === 'src/region.cpp');
   assert.deepEqual([region.open, region.free], [2, true], 'unclaimed and open');
 
+  const max = ctx.config.maxLeasedTasks;
+  try {
+    ctx.config.maxLeasedTasks = 1;
+    const partial = (await call('POST', '/api/regions/claim', { kind: 'unit', key: 'src/region.cpp' }, first)).body;
+    assert.deepEqual([partial.leased.length, partial.overLimit], [1, 1]);
+    assert.match(partial.note, /maximum of 1 leased functions, so 1 open function/);
+    const none = (await call('POST', '/api/regions/claim', { kind: 'unit', key: 'src/region.cpp' }, first)).body;
+    assert.deepEqual([none.leased.length, none.overLimit], [0, 1]);
+    assert.match(none.note, /maximum of 1 leased functions/);
+  } finally {
+    ctx.config.maxLeasedTasks = max;
+  }
+  assert.equal((await call('POST', '/api/regions/release', { kind: 'unit', key: 'src/region.cpp' }, first)).status, 200);
+
   const c1 = await call('POST', '/api/regions/claim', { kind: 'unit', key: 'src/region.cpp' }, first);
   assert.equal(c1.status, 200, JSON.stringify(c1.body));
   assert.equal(c1.body.leased.length, 2, 'the whole region at once');
+  assert.deepEqual([c1.body.overLimit, /maximum/.test(c1.body.note)], [0, false]);
   const c2 = await call('POST', '/api/regions/claim', { kind: 'unit', key: 'src/region.cpp' }, second);
   assert.equal(c2.status, 200);
   assert.deepEqual(c2.body.alsoClaimedBy, ['rgfirst']);

@@ -639,6 +639,11 @@ export function createApp(ctx) {
     return `You hold ${n} tasks of one ${group.kind} (${group.key}). Work through all of them, then submit them together as one batch (td_submit with every taskId).`;
   };
 
+  // Why a claim leased fewer functions than are open.
+  const limitNote = (r) => r.overLimit
+    ? `Your account holds the maximum of ${tasks.maxLeased} leased functions, so ${r.overLimit} open function(s) of this region were not leased. The region is still registered to you: you can submit them by task id (td submit <taskId...> --files ...), but another agent may claim them meanwhile. To lease them, submit or release other functions (td release <taskId>, td region release <file>) and claim the region again. `
+    : '';
+
   // Bulk work: claim every open function of a unit (source file) or an address range, submit the
   // file once. Verified with one compile; merged as a whole.
   router.on('POST', '/api/tasks/claim-batch', async ({ req }) => {
@@ -650,7 +655,7 @@ export function createApp(ctx) {
     if (!body.unit) return guided(claimBestRegion(user));
     const claimed = ctx.regions.claim(user, { kind: 'unit', key: String(body.unit) });
     const ids = claimed.leased;
-    if (!ids.length) return guided({ ...claimed, baseCommit: repo.head(), tasks: [], note: 'nothing open to lease in that file (it may be shared: you can still submit candidates for its functions)' });
+    if (!ids.length) return guided({ ...claimed, baseCommit: repo.head(), tasks: [], note: limitNote(claimed) || 'nothing open to lease in that file (it may be shared: you can still submit candidates for its functions)' });
     const v = store.currentVersion();
     const ph = ids.map(() => '?').join(',');
     const rows = store.all(
@@ -664,7 +669,7 @@ export function createApp(ctx) {
       baseCommit: repo.head(),
       region: claimed.region,
       alsoClaimedBy: claimed.alsoClaimedBy,
-      note: 'Write or fix every function, check, then submit them together (td submit). Context of one task: GET /api/tasks/<id>.',
+      note: limitNote(claimed) + 'Write or fix every function, check, then submit them together (td submit). Context of one task: GET /api/tasks/<id>.',
     });
   });
 
@@ -962,13 +967,13 @@ export function createApp(ctx) {
     return guided({
       ...r,
       baseCommit: repo.head(),
-      note: r.region.kind === 'range'
-        ? groupNote(r.leased.length, { kind: 'range' })
+      note: limitNote(r) + (r.region.kind === 'range'
+        ? groupNote(r.leased.length, { kind: 'range' }) ?? ''
         : !r.leased.length && r.functions.every((f) => f.state === 'done' || f.state === 'skipped')
         ? 'Every function of this region is on main. To improve merged code, edit it, check locally, and submit the rewritten functions by task id (td submit <taskId...> --files ...): each one is a revision, reviewed like new work; main and the task stay as they are if it is sent back.'
         : r.alsoClaimedBy.length
           ? `Also claimed by ${r.alsoClaimedBy.join(', ')}: you may submit any function of it; the first accepted candidate of each function merges. Prefer an unclaimed region (td_regions free) unless you mean to help here.`
-          : 'Port every function of the region, compile and check locally, then submit them together (td submit --all).',
+          : 'Port every function of the region, compile and check locally, then submit them together (td submit --all).'),
     });
   });
 
