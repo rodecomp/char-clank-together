@@ -159,17 +159,44 @@ function lineOf(text, index) {
   return n;
 }
 
+const directiveKey = (line) => line.trim().replace(/\s+/g, ' ');
+
+/** Takes one of the #include or #line lines `baseText` has per call; false once they are used up. */
+function keptDirectives(baseText) {
+  const left = new Map();
+  for (const line of (baseText ?? '').split('\n')) {
+    if (!/^\s*#\s*(include|line)\b/.test(line)) continue;
+    const k = directiveKey(line);
+    left.set(k, (left.get(k) ?? 0) + 1);
+  }
+  return (line) => {
+    const k = directiveKey(line);
+    const n = left.get(k) ?? 0;
+    if (n > 0) left.set(k, n - 1);
+    return n > 0;
+  };
+}
+
 /** Checks one file's contents. Also used on preprocessed output. */
 // knownInitializers: number lists already on main (initializerKey); a table the file already had is
 // not new data, so only tables a submission adds or changes count against the limit.
-export function lintSource(file, text, { allowedPragmas = DEFAULT_PRAGMAS, maxInitializerNumbers = DEFAULT_LIMITS.maxInitializerNumbers, knownInitializers = null, allowedAsm = null } = {}) {
+// baseText: the file on main; an #include or #line it already has may stay.
+export function lintSource(file, text, { allowedPragmas = DEFAULT_PRAGMAS, maxInitializerNumbers = DEFAULT_LIMITS.maxInitializerNumbers, knownInitializers = null, allowedAsm = null, baseText = null } = {}) {
   const errors = [];
+  const kept = keptDirectives(baseText);
   const code = blankAllowedAsm(stripCommentsAndStrings(text), allowedAsm);
 
   for (const b of BANNED) {
     const re = new RegExp(b.re.source, b.re.flags.includes('m') ? 'gm' : 'g');
     let m;
-    while ((m = re.exec(code))) errors.push({ file, line: lineOf(code, m.index), message: b.message });
+    while ((m = re.exec(code))) {
+      if (m[1] === 'line') {
+        const line = lineOf(code, m.index + m[0].indexOf('#'));
+        if (!kept(text.split('\n')[line - 1])) errors.push({ file, line, message: b.message });
+        continue;
+      }
+      errors.push({ file, line: lineOf(code, m.index), message: b.message });
+    }
   }
 
   DECLSPEC_RE.lastIndex = 0;
@@ -191,11 +218,10 @@ export function lintSource(file, text, { allowedPragmas = DEFAULT_PRAGMAS, maxIn
     const arg = m[1].replace(/\/\/.*$|\/\*.*$/, '').trim();
     const q = /^(["<])([^">]+)[">]$/.exec(arg);
     const line = lineOf(text, m.index);
-    if (!q) {
-      errors.push({ file, line, message: `#include must use a literal "file" or <file>, got: ${arg}` });
-    } else if (/(^|[\\/])\.\.([\\/]|$)/.test(q[2]) || /^[\\/]/.test(q[2]) || q[2].includes(':')) {
-      errors.push({ file, line, message: `#include path must be relative and inside the include directories: ${q[2]}` });
-    }
+    const message = !q ? `#include must use a literal "file" or <file>, got: ${arg}`
+      : /(^|[\\/])\.\.([\\/]|$)/.test(q[2]) || /^[\\/]/.test(q[2]) || q[2].includes(':') ? `#include path must be relative and inside the include directories: ${q[2]}`
+      : null;
+    if (message && !kept(m[0])) errors.push({ file, line, message });
   }
 
   // Long numeric initializer lists are how machine code gets smuggled in as data.
@@ -376,8 +402,8 @@ export function lintSubmission(files, { allowedPaths, configPaths = [], limits =
     total += Math.max(0, bytes - base);
     if (content.includes('\0')) errors.push({ file: n, message: 'file contains NUL bytes' });
     errors.push(...invisibleCharErrors(n, content, baseText?.(n) ?? (moved.has(n) ? baseText?.(moved.get(n)) : null)));
-    const known = baseText ? initializerKeys(baseText(n) ?? (moved.has(n) ? baseText(moved.get(n)) : null)) : null;
-    errors.push(...lintSource(n, content, { allowedPragmas, allowedAsm, maxInitializerNumbers: L.maxInitializerNumbers, knownInitializers: known }));
+    const onMain = baseText?.(n) ?? (moved.has(n) ? baseText?.(moved.get(n)) : null) ?? null;
+    errors.push(...lintSource(n, content, { allowedPragmas, allowedAsm, maxInitializerNumbers: L.maxInitializerNumbers, knownInitializers: baseText ? initializerKeys(onMain) : null, baseText: onMain }));
     errors.push(...externTemplateErrors(n, content, unitPrelude, baseText));
   }
   if (total > L.maxTotalBytes) errors.push({ file: null, message: `submission too large (${total} bytes beyond what main holds)` });

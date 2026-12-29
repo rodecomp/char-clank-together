@@ -220,3 +220,18 @@ test('allowedAsm exempts exactly the approved __asm blocks, in source and prepro
   assert.deepEqual(lintPreprocessed(pre, () => true, allowedAsm), []);
   assert.equal(lintPreprocessed(pre, () => true).length, 1);
 });
+
+test('a "../" include or #line the file already has on main may stay, new ones are refused', () => {
+  const base = '#include "../ITP.h"\n\n#line 9\nint x;\n';
+  const lint = (text, on = base) => lintSubmission({ 'src/player.cpp': text }, { ...allowed, baseText: () => on });
+  assert.deepEqual(lint(base + 'int y;\n'), []);
+  assert.deepEqual(lint(base.replace(/\n/g, '\r\n')), []);
+  assert.equal(lint(base, null).length, 2);
+  assert.equal(lint(base + '#include "../PC.h"\n').length, 1);
+  assert.equal(lint(base + '#include "../ITP.h"\n').length, 1);
+  assert.equal(lint('#include LUA_USER_H\n').length, 1);
+  assert.deepEqual(lint('#include LUA_USER_H\nint z;\n', '#include LUA_USER_H\n'), []);
+  assert.equal(lint(base + '#line 10\n').length, 1);
+  assert.equal(lint(base + '#line 9 "other.h"\n').length, 1);
+  assert.equal(lint(base + '#import "a.tlb"\n', base + '#import "a.tlb"\n').length, 1);
+});
