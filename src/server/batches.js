@@ -94,6 +94,12 @@ export function finishMatched(store, symbolId, why) {
 /** SQL for attempt `alias`: superseded only because its function was later finished by another attempt. */
 export const RETIRED = (alias) => `json_extract(${alias}.result_json, '$.retired') IS NOT NULL`;
 
+/**
+ * SQL for attempt `alias`: set aside because it compiles to the code main already has
+ * (Verifier.withdraw). It is no failure, so it doesn't keep a batch from merging as a whole.
+ */
+export const UNCHANGED = (alias) => `(${alias}.state = 'withdrawn' AND json_extract(${alias}.result_json, '$.unchanged') IS NOT NULL)`;
+
 /** Attempts of a batch with their task's symbol. */
 export function batchAttempts(store, batchId) {
   return store.all(

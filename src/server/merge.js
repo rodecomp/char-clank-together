@@ -6,7 +6,7 @@ import { hasRole } from './accounts.js';
 import { STATUS, resolvedEffectiveHash, isCompilerGenerated } from '../shared/compare.js';
 import { reconcile } from '../shared/reconcile.js';
 import { machineFailed } from '../shared/build.js';
-import { returnBatch, batchAttempts, settleBatch, retireSentBack, finishMatched, LIVE_STATES, holdFor } from './batches.js';
+import { returnBatch, batchAttempts, settleBatch, retireSentBack, finishMatched, LIVE_STATES, holdFor, UNCHANGED } from './batches.js';
 import { withoutFunctions, functionRegions } from './split.js';
 import { addUnitsToCompileCommands, isUnit } from '../shared/project.js';
 import { duplicateDefinitions, duplicateSummary, linkedLookup, missingDefinitions, missingSummary, storeUnitDefs } from './linked.js';
@@ -184,7 +184,7 @@ export class Merger {
   returnUnmergeable() {
     const stuck = this.store.all(
       `SELECT b.id, json_extract(b.result_json, '$.noSplit') AS reason FROM batches b WHERE b.state = 'open' AND json_extract(COALESCE(b.result_json, '{}'), '$.noSplit') IS NOT NULL
-          AND EXISTS (SELECT 1 FROM attempts a WHERE a.batch_id = b.id AND a.state IN ('needs_cleanup', 'rejected', 'returned', 'withdrawn', 'superseded'))`,
+          AND EXISTS (SELECT 1 FROM attempts a WHERE a.batch_id = b.id AND a.state IN ('needs_cleanup', 'rejected', 'returned', 'withdrawn', 'superseded') AND NOT ${UNCHANGED('a')})`,
     ).filter((b) => !this.active.has(b.id));
     if (!stuck.length) return;
     this.store.tx(() => {
@@ -265,8 +265,9 @@ export class Merger {
         AND NOT EXISTS (SELECT 1 FROM batches child WHERE json_extract(child.result_json, '$.splitFrom') = b.id AND child.state IN ('open', 'merging'))`;
     const whole = this.store.get(
       `SELECT b.* FROM batches b WHERE b.state = 'open' ${notActive}
-          AND EXISTS (SELECT 1 FROM attempts a WHERE a.batch_id = b.id)
-          AND NOT EXISTS (SELECT 1 FROM attempts a WHERE a.batch_id = b.id AND a.state != 'approved')
+          AND EXISTS (SELECT 1 FROM attempts a WHERE a.batch_id = b.id AND a.state = 'approved')
+          AND NOT EXISTS (SELECT 1 FROM attempts a WHERE a.batch_id = b.id AND a.state != 'approved'
+            AND NOT (${UNCHANGED('a')} AND json_extract(COALESCE(b.result_json, '{}'), '$.noSplit') IS NOT NULL))
         ORDER BY b.id LIMIT 1`,
     );
     const partial = this.store.get(
@@ -365,7 +366,7 @@ export class Merger {
   noSplit(batch, reason) {
     this.store.run(`UPDATE batches SET result_json = json_set(COALESCE(result_json, '{}'), '$.noSplit', ?) WHERE id = ?`, reason, batch.id);
     // With a function sent back it can never merge as a whole, so it all goes back.
-    if (this.store.get(`SELECT 1 FROM attempts WHERE batch_id = ? AND state IN ('needs_cleanup', 'rejected', 'returned', 'withdrawn', 'superseded')`, batch.id)) {
+    if (this.store.get(`SELECT 1 FROM attempts a WHERE a.batch_id = ? AND a.state IN ('needs_cleanup', 'rejected', 'returned', 'withdrawn', 'superseded') AND NOT ${UNCHANGED('a')}`, batch.id)) {
       returnBatch(this.store, batch.id, `a function of this batch was sent back and the rest cannot be merged without it: ${reason}`);
       return this.log.info(`batch ${batch.id} returned: ${reason}`);
     }
@@ -383,7 +384,9 @@ export class Merger {
       if (parent) split = { parent, parentFiles: JSON.parse(parent.files_json), splitFiles: JSON.parse(batch.files_json) };
     }
     this.store.run(`UPDATE batches SET state = 'merging' WHERE id = ?`, batch.id);
-    const attempts = batchAttempts(this.store, batch.id);
+    // The other attempts of a batch that merges whole were set aside as unchanged (next()).
+    const all = batchAttempts(this.store, batch.id);
+    const attempts = all.filter((a) => a.state !== 'withdrawn');
     for (const a of attempts) this.store.run(`UPDATE tasks SET state = 'merging', updated_at = ? WHERE id = ?`, now(), a.task_id);
     const author = this.store.get('SELECT name FROM users WHERE id = ?', batch.user_id).name;
     const files = JSON.parse(batch.files_json);
@@ -474,7 +477,7 @@ export class Merger {
     // Reconcile their current addresses before any regression/evaluation/commit decision.
     for (const u of check.units) for (const f of u.functions) if (f.comparisonStatus) { f.status = f.comparisonStatus; delete f.conflictedReferences; }
     const rec = reconcile(check, this.store.symbolMap(this.store.currentVersion().id), this.getPe?.() ?? null, linkedLookup(this.store, this.project, check));
-    const targets = new Set(attempts.map((a) => a.symbol_id));
+    const targets = new Set(all.map((a) => a.symbol_id));
     // The batch a split part came from holds the other functions of these files (still in review,
     // their source put back as on main); shared changes in the file may change their compiled code.
     // That is not a change to functions someone else holds; their status is measured again.

@@ -73,6 +73,31 @@ test('an inseparable batch waits for all approvals after the first failed split'
   assert.equal(f.merger.next().whole, true);
 });
 
+test('an inseparable batch is not held back by a function set aside as unchanged', async (t) => {
+  const f = fixture(t);
+  for (const sql of ['CREATE TABLE peer_leases (attempt_id INTEGER)', 'CREATE TABLE batch_checks (batch_id INTEGER)',
+    'ALTER TABLE tasks ADD COLUMN preferred_user INTEGER', 'ALTER TABLE tasks ADD COLUMN preferred_until INTEGER']) f.store.run(sql);
+  f.store.run(`UPDATE batches SET state = 'open', result_json = '{}'`);
+  f.store.run(`UPDATE attempts SET state = 'peer_review'`);
+  f.store.run("INSERT INTO tasks (id, symbol_id, state) VALUES (2, 'fn_00002', 'leased')");
+  f.store.run(`INSERT INTO attempts VALUES (2, 2, 1, 1, 'withdrawn', '{"unchanged":true}')`);
+  f.merger.noSplit(f.batch(), 'shared code');
+  f.merger.returnUnmergeable();
+  assert.equal(f.batch().state, 'open', 'its other function is still in review');
+  assert.equal(f.merger.next(), null);
+
+  f.store.run("UPDATE attempts SET state = 'approved' WHERE id = 1");
+  assert.equal(f.merger.next().whole, true);
+  f.verifier.mergeCheck = async () => ({ check: analysis(false, true), changedHeaders: [] });
+  await f.merger.merge(f.batch());
+  assert.equal(f.store.get('SELECT state FROM attempts WHERE id = 1').state, 'approved', 'a timed-out merge check is retried');
+  assert.equal(f.store.get('SELECT state FROM tasks WHERE id = 2').state, 'leased', 'the unchanged function stays with its holder');
+
+  f.store.run(`UPDATE attempts SET result_json = '{}' WHERE id = 2`);
+  f.merger.returnUnmergeable();
+  assert.equal(f.batch().state, 'returned', 'any other withdrawn function still sends it back');
+});
+
 test('a persisted legacy child returns its approval to the parent instead of merging', async (t) => {
   const f = fixture(t);
   f.store.run(`UPDATE batches SET state = 'open', result_json = '{"splitKeepCode":true}'`);

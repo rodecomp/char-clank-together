@@ -1280,7 +1280,7 @@ export class Verifier {
       // main has) and not byte-identical: it does not move the function closer to the original, so
       // it is not new work and would only fill the peer review.
       if (ev.state === 'peer_review' && this.unchangedOnMain(a.symbol_id, submitted, batch.base_commit, ev.feedback.target, addressOf ??= boundAddresses(check, symbols))) {
-        this.withdraw(a, 'not changed: this code is already on main and compiles to the same code; only submissions that change a function are accepted. Submit the functions you rewrote');
+        this.withdraw(a, 'not changed: this code is already on main and compiles to the same code; only submissions that change a function are accepted. Submit the functions you rewrote', { unchanged: true });
         withdrawn++;
         continue;
       }
@@ -1357,10 +1357,10 @@ export class Verifier {
   }
 
   // A function submitted without any code for it: back into its author's claim, as if not submitted.
-  withdraw(attempt, summary = 'not written: no annotation for it in the submission; it stays in your claim') {
+  withdraw(attempt, summary = 'not written: no annotation for it in the submission; it stays in your claim', { unchanged } = {}) {
     const expires = now() + (this.config.leaseMinutes ?? 120) * 60_000;
     this.store.tx(() => {
-      this.store.run(`UPDATE attempts SET state = 'withdrawn', finished_at = ?, result_json = ? WHERE id = ?`, now(), JSON.stringify({ feedback: { summary } }), attempt.id);
+      this.store.run(`UPDATE attempts SET state = 'withdrawn', finished_at = ?, result_json = ? WHERE id = ?`, now(), JSON.stringify({ feedback: { summary }, unchanged }), attempt.id);
       if (attempt.competing) return; // the task is its holder's
       this.store.run(`UPDATE tasks SET state = 'leased', lease_user = ?, lease_expires = ?, lease_started = ?, updated_at = ? WHERE id = ?`, attempt.user_id, expires, now(), now(), attempt.task_id);
     });
