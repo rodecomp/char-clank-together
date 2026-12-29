@@ -74,6 +74,34 @@ function bodyEnd(lines, from) {
   return null;
 }
 
+const isComment = (line) => /^\s*\/\//.test(line);
+const squash = (lines) => lines.filter((l) => !isComment(l)).join(' ').replace(/\s+/g, ' ').trim();
+
+/**
+ * The definition in `baseLines` that a submission only annotated or rewrote: main can hold a
+ * function without its annotation. The same code wins; otherwise the only definition with the
+ * same text up to its opening brace.
+ * @returns {{start: number, end: number}|null|undefined}  null: none, undefined: several
+ */
+function unannotatedBase(baseLines, region) {
+  const code = region.filter((l) => !isComment(l));
+  const open = code.findIndex((l) => l.replace(/\/\/.*$/, '').includes('{'));
+  if (open < 0) return null;
+  const head = squash([...code.slice(0, open), code[open].slice(0, code[open].indexOf('{'))]);
+  const first = code[0].trim().split(/\s+/)[0];
+  const body = squash(code);
+  const found = [];
+  for (let i = 0; i < baseLines.length; i++) {
+    if (!baseLines[i].trimStart().startsWith(first)) continue;
+    const end = bodyEnd(baseLines, i);
+    if (end === null) continue;
+    const text = squash(baseLines.slice(i, end));
+    if (text === body) return { start: i, end };
+    if (text.slice(0, text.indexOf('{')).trim() === head) found.push({ start: i, end });
+  }
+  return found.length > 1 ? undefined : found[0] ?? null;
+}
+
 /**
  * The submitted files without the changes to `ids`.
  * @param {Record<string,string>} files     submitted files
@@ -106,8 +134,12 @@ export function withoutFunctions(files, ids, baseText) {
         for (const i of drop) lines.splice(i, 1);
         continue;
       }
-      const b = baseRegions.get(r.ids[0]);
+      let b = baseRegions.get(r.ids[0]);
       if (b && (b.ids.length !== r.ids.length || b.ids.some((id) => !r.ids.includes(id)))) return null;
+      if (!b) {
+        b = unannotatedBase(baseLines, lines.slice(r.start, r.end));
+        if (b === undefined) return null;
+      }
       lines.splice(r.start, r.end - r.start, ...(b ? baseLines.slice(b.start, b.end) : []));
     }
     out[file] = lines.join('\n');

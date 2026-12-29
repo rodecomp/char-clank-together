@@ -58,6 +58,20 @@ test('a split restores a pending revision and removes rejected helpers alongside
   assert.equal(out['a.cpp'], base + approved);
 });
 
+test('a pending function main has without an annotation goes back to main\'s code instead of vanishing', () => {
+  const base = 'int A::f(int a,\n\tint b) const\n{\n  return 1;\n}\n\nint g() { return f(1, 2); }\n';
+  const tag = '// OFFSET: 0x00D51E60\n// FUNCTION: fn_00001\n';
+  const split = (text, from = base) => withoutFunctions({ 'a.cpp': text }, ['fn_00001'], () => from)?.['a.cpp'];
+  assert.equal(split(tag + base), base);
+  assert.equal(split(tag + base.replace('return 1;', 'return 2;')), base);
+  // Two classes in one file with the same head: the unchanged one is found by its code.
+  const twins = 'struct A {\n  void operator()(int a) { x(a); }\n};\nstruct B {\n  void operator()(int a) { y(a); }\n};\n';
+  const second = '  void operator()(int a) { y(a); }';
+  assert.equal(split(twins.replace(second, tag + second), twins), twins);
+  // Rewritten, it could be either: the batch must not split.
+  assert.equal(split(twins.replace(second, tag + second.replace('y(a)', 'z(a)')), twins), undefined);
+});
+
 test('an OFFSET line goes with the annotation it belongs to when a split drops it', () => {
   const text = 'int a() {\n  return 1;\n}\n\n// OFFSET: 0x00D51E60\n// FUNCTION: fn_00002\nint b() {\n  return 2;\n}\n';
   assert.equal(withoutFunctions({ 'a.cpp': text }, ['fn_00002'], () => null)['a.cpp'], 'int a() {\n  return 1;\n}\n\n');
