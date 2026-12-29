@@ -10,6 +10,7 @@ import { lintSubmission, movedFrom } from '../shared/lint.js';
 import { freeTextErrorsAcross, executionCharset, encodedLiteralRules, isPinnedVendored, VIRTUALIZED_RE, foldedCompareMatcher } from '../shared/freetext.js';
 import { offsetErrors } from '../shared/offsets.js';
 import { unannotatedErrors } from '../shared/unannotated.js';
+import { machineFailed } from '../shared/build.js';
 import { checkUnits, inputsCurrent } from '../shared/check.js';
 import { reconcile } from '../shared/reconcile.js';
 import { STATUS, sameOriginal, resolvedEffectiveHash, resolvedEffectiveParts } from '../shared/compare.js';
@@ -63,7 +64,7 @@ const MAX_CRASH_RETRIES = 3;
 export class BuildRetryError extends Error {
   constructor(check, stage) {
     const failed = check.units.filter((u) => !u.compiled || u.timedOut);
-    const kind = failed.some((u) => u.timedOut) ? 'timeout' : failed.some(compilerCrashed) ? 'compiler_crash' : 'baseline_failed';
+    const kind = failed.some((u) => u.timedOut) ? 'timeout' : failed.some(machineFailed) ? 'machine_failed' : failed.some(compilerCrashed) ? 'compiler_crash' : 'baseline_failed';
     super(`${stage}: ${kind}`);
     this.diagnostic = { kind, stage, retryAt: now() + 60_000, files: failed.map((u) => u.file),
       errors: failed.map((u) => ({ file: u.file, log: u.log })) };
@@ -1230,7 +1231,7 @@ export class Verifier {
     try {
       const crashes = this.store.get(`SELECT json_extract(result_json, '$.buildRetry.crashes') AS n FROM batches WHERE id = ?`, batch.id)?.n ?? 0;
       const crashed = check.units.some(compilerCrashed) && crashes < MAX_CRASH_RETRIES;
-      if (check.units.some((u) => u.timedOut) || crashed) {
+      if (check.units.some((u) => u.timedOut || machineFailed(u)) || crashed) {
         const e = new BuildRetryError(check, 'verification');
         if (crashed) e.diagnostic.crashes = crashes + 1;
         throw e;

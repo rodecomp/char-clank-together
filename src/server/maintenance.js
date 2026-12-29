@@ -10,6 +10,7 @@ import { now } from './db.js';
 import { hasRole } from './accounts.js';
 import { lintSubmission } from '../shared/lint.js';
 import { isUnit, addUnitsToCompileCommands, removeUnitsFromCompileCommands, movedUnits, withMovedUnits, loadProject, projectConfigPaths } from '../shared/project.js';
+import { machineFailed } from '../shared/build.js';
 import { bestResults, BuildRetryError, compilerCrashed, deferBuild, clearBuildRetry, boundAddresses, virtualizedSummary } from './verify.js';
 import { resolvedEffectiveHash, resolvedEffectiveParts, hashEffectiveParts } from '../shared/compare.js';
 import { foldedErrors } from '../shared/folded.js';
@@ -219,7 +220,7 @@ export class Maintenance {
       if (moves.size) this.project.compile.units = listedBefore;
     }
     const { check, rec, changedHeaders, cacheSnapshot } = checked;
-    if (check.units.some((u) => u.timedOut)) throw new BuildRetryError(check, 'maintenance');
+    if (check.units.some((u) => u.timedOut || machineFailed(u))) throw new BuildRetryError(check, 'maintenance');
     const failed = check.units.filter((u) => !u.compiled);
     if (failed.length) return back('compilation failed', { compileErrors: failed.map((u) => ({ file: u.file, log: u.log })) });
     const fileSet = new Set(Object.keys(merged.files));
@@ -321,7 +322,7 @@ export class Maintenance {
     // compile fails the same way on every retry: the batch would wait forever, and it is typically
     // the very fix for that unit. Its functions count as changed code (not compiled on main), so the
     // batch goes back unless an admin forces it.
-    if (before.units.some((u) => u.timedOut || compilerCrashed(u))) throw new BuildRetryError(before, 'maintenance-baseline');
+    if (before.units.some((u) => u.timedOut || machineFailed(u) || compilerCrashed(u))) throw new BuildRetryError(before, 'maintenance-baseline');
     const brokenOnMain = new Set(before.units.filter((u) => !u.compiled).map((u) => u.file));
     const was = new Map([...bestResults(before)].map(([id, b]) => [id, b.f]));
     // A reference is compared by the address it reaches: a function the change renames is bound

@@ -5,6 +5,7 @@ import { now, hardReferenceConflicts, recordFunctionStatus } from './db.js';
 import { hasRole } from './accounts.js';
 import { STATUS, resolvedEffectiveHash, isCompilerGenerated } from '../shared/compare.js';
 import { reconcile } from '../shared/reconcile.js';
+import { machineFailed } from '../shared/build.js';
 import { returnBatch, batchAttempts, settleBatch, retireSentBack, finishMatched, LIVE_STATES, holdFor } from './batches.js';
 import { withoutFunctions, functionRegions } from './split.js';
 import { addUnitsToCompileCommands, isUnit } from '../shared/project.js';
@@ -435,7 +436,7 @@ export class Merger {
     const attempted = compiled ?? check.units.length - reused;
     const completed = Math.max(0, check.units.filter((u) => u.compiled && !u.timedOut).length - reused);
     this.log.info(`batch ${batch.id}: merge check reused ${reused} unit(s), attempted ${attempted}, completed ${completed}`);
-    if (check.units.some((u) => u.timedOut)) {
+    if (check.units.some((u) => u.timedOut || machineFailed(u))) {
       deferBuild(this.store, batch.id, new BuildRetryError(check, 'merge'), { merge: true });
       return;
     }

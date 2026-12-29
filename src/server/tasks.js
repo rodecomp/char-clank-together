@@ -6,6 +6,7 @@ import { hasRole } from './accounts.js';
 import { hex } from '../shared/annotations.js';
 import { groupFor } from './grouping.js';
 import { normalizeRepoPath } from '../shared/lint.js';
+import { machineFailed } from '../shared/build.js';
 import { settleBatch, LIVE_STATES, dropMergeData } from './batches.js';
 import { virtualizedFunctions } from '../shared/virtualized.js';
 
@@ -330,8 +331,10 @@ export class Tasks {
 
   /**
    * An admin sends a batch through verification again that came back only because functions of main
-   * looked removed (other merges landed while it compiled). Nothing is accepted: every gate runs
-   * again on the current main. Refused once anyone took up one of its functions since.
+   * looked removed (other merges landed while it compiled) or because the server's disk was full.
+   * Nothing is accepted: every gate runs again on the current main. An approved batch the full disk
+   * stopped at its merge keeps its approvals and only merges again. Refused once anyone took up one
+   * of its functions since.
    */
   recheckBatch(admin, batchId) {
     if (!hasRole(admin, 'admin')) throw new HttpError(403, 'only admins can recheck a batch');
@@ -340,13 +343,26 @@ export class Tasks {
       if (!b || b.kind !== 'code') throw new HttpError(404, 'no such code batch');
       if (b.state !== 'returned') throw new HttpError(409, `batch ${b.id} is ${b.state}`);
       const attempts = this.store.all('SELECT * FROM attempts WHERE batch_id = ?', b.id);
+      const onlyMachine = (errors) => !!errors?.length && errors.every(machineFailed);
+      const mergeAgain = onlyMachine(JSON.parse(b.result_json ?? '{}').mergeFailure?.feedback?.compileErrors);
       const blocking = attempts.filter((a) => {
-        const regressions = JSON.parse(a.result_json ?? '{}').feedback?.regressions ?? [];
-        return a.state !== 'needs_cleanup' || !regressions.length || regressions.some((r) => r.now !== 'removed')
+        const { regressions = [], compileErrors } = JSON.parse(a.result_json ?? '{}').feedback ?? {};
+        const removedOnly = regressions.length > 0 && regressions.every((r) => r.now === 'removed');
+        const refused = mergeAgain ? a.state === 'returned' : a.state === 'needs_cleanup' && (removedOnly || onlyMachine(compileErrors));
+        return !refused
           || !CLAIMABLE.includes(this.get(a.task_id).state)
           || this.store.get('SELECT 1 FROM attempts WHERE task_id = ? AND id > ?', a.task_id, a.id);
       });
-      if (!attempts.length || blocking.length) throw new HttpError(409, `only a batch refused for removed functions, with none of its functions taken up since, can be rechecked (${blocking.length} of ${attempts.length} do not qualify)`);
+      if (!attempts.length || blocking.length) throw new HttpError(409, `only a batch refused for removed functions or a full disk, with none of its functions taken up since, can be rechecked (${blocking.length} of ${attempts.length} do not qualify)`);
+      if (mergeAgain) {
+        for (const a of attempts) {
+          this.store.run(`UPDATE attempts SET state = 'approved', result_json = json_remove(result_json, '$.returned') WHERE id = ?`, a.id);
+          if (!a.competing) this.store.run(`UPDATE tasks SET state = 'approved', preferred_user = NULL, preferred_until = NULL, updated_at = ? WHERE id = ?`, now(), a.task_id);
+        }
+        this.store.run(`UPDATE batches SET state = 'open', result_json = json_remove(result_json, '$.returned', '$.mergeFailure') WHERE id = ?`, b.id);
+        this.store.event('batch_recheck', admin.id, { batch: b.id, attempts: attempts.map((a) => a.id), merge: true });
+        return { batch: b.id, state: 'open', functions: attempts.length };
+      }
       for (const a of attempts) {
         this.store.run(`UPDATE attempts SET state = 'queued', result_json = NULL, finished_at = NULL WHERE id = ?`, a.id);
         if (!a.competing) this.store.run(`UPDATE tasks SET state = 'verifying', cleanup_cycles = MAX(cleanup_cycles - 1, 0), preferred_user = NULL, preferred_until = NULL, updated_at = ? WHERE id = ?`, now(), a.task_id);

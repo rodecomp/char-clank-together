@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { Store, now } from '../src/server/db.js';
 import { Tasks } from '../src/server/tasks.js';
 import { Maintenance } from '../src/server/maintenance.js';
+import { machineFailed } from '../src/shared/build.js';
 
 function fixture() {
   const store = new Store(':memory:');
@@ -75,6 +76,37 @@ test('an admin rechecks a batch refused only for functions that looked removed',
   const newer = refused('removed');
   store.run(`INSERT INTO attempts (task_id, user_id, batch_id, base_commit, files_json, state, created_at) VALUES (?, ?, ?, 'c', '{}', 'needs_cleanup', ?)`, newer.task, ann.id, batch(ann, 'returned'), now());
   assert.throws(() => tasks.recheckBatch(boss, newer.b), /do not qualify/, 'submitted again since');
+});
+
+test('a full disk is not the fault of the code: such a batch can be rechecked, one with a compiler error cannot', () => {
+  const full = '[compiler container exited with code 123]\n/job/out/a_cpp.sh: 3: printf: printf: I/O error';
+  assert.equal(machineFailed({ compiled: false, log: full }), true);
+  assert.equal(machineFailed({ compiled: true, log: full }), false);
+  assert.equal(machineFailed({ compiled: false, log: `a.cpp(4) : error C2065: 'x' : undeclared identifier\n${full}` }), false, 'the code has an error of its own');
+
+  const { store, tasks, user, batch, attempt } = fixture();
+  const ann = user('ann');
+  const boss = user('boss', 'admin');
+  const errors = (log) => ({ compileErrors: [{ file: 'src/a.cpp', log }] });
+  const verified = batch(ann, 'returned');
+  const v = attempt(ann, verified, 0x403000, 'needs_cleanup');
+  store.run('UPDATE attempts SET result_json = ? WHERE id = ?', JSON.stringify({ feedback: errors(full) }), v.id);
+  assert.equal(tasks.recheckBatch(boss, verified).state, 'queued');
+
+  const merging = (log, addr) => {
+    const b = batch(ann, 'returned');
+    const a = attempt(ann, b, addr, 'returned');
+    store.run(`UPDATE tasks SET state = 'needs_cleanup' WHERE id = ?`, a.task);
+    store.run('UPDATE attempts SET result_json = ? WHERE id = ?', JSON.stringify({ feedback: { summary: 'peers agreed' }, returned: 'x' }), a.id);
+    store.run('UPDATE batches SET result_json = ? WHERE id = ?', JSON.stringify({ noSplit: 'y', mergeFailure: { feedback: errors(log) }, returned: 'x' }), b);
+    return { b, ...a };
+  };
+  const m = merging(full, 0x403100);
+  assert.deepEqual(tasks.recheckBatch(boss, m.b), { batch: m.b, state: 'open', functions: 1 });
+  assert.deepEqual({ ...store.get('SELECT state, result_json FROM attempts WHERE id = ?', m.id) }, { state: 'approved', result_json: '{"feedback":{"summary":"peers agreed"}}' }, 'its approval stands');
+  assert.equal(store.get('SELECT state FROM tasks WHERE id = ?', m.task).state, 'approved');
+  assert.equal(store.get('SELECT result_json FROM batches WHERE id = ?', m.b).result_json, '{"noSplit":"y"}');
+  assert.throws(() => tasks.recheckBatch(boss, merging('a.cpp(4) : error C2065: x', 0x403200).b), /do not qualify/);
 });
 
 test('a maintenance batch cancelled while it verifies records nothing and commits nothing', async () => {

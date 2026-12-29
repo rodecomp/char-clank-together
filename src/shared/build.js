@@ -194,6 +194,14 @@ export async function compileUnits({ jobDir, units, project, runners, timeoutMs 
   return results;
 }
 
+/**
+ * Whether a unit failed because the machine could not write its files (a full disk), not because
+ * of its code: the log shows the write error and no diagnostic of the compiler.
+ */
+export function machineFailed({ compiled = false, log }) {
+  return !compiled && /\bI\/O error\b|No space left on device/.test(log ?? '') && !/\berror [A-Z]+\d+\b/.test(log);
+}
+
 // Why a unit failed when its own log cannot tell: the container's exit code and output (a full
 // disk, a missing image, a killed container) and the outputs a completed compile did not leave.
 function containerDiagnostics(r, status, base, wantPre) {
