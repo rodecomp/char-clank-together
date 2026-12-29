@@ -49,6 +49,12 @@ export function relocInfo(machine, type) {
   return RELOCS[machine]?.[type] ?? { kind: 'other', width: 0 };
 }
 
+// x86 thread-local code reads fs:[__tls_array]. The CRT defines that name as an absolute symbol
+// (the offset of ThreadLocalStoragePointer in the TEB), so the linker writes the constant and no
+// base relocation: it is code, not a pointer.
+const TLS_ARRAY = '__tls_array';
+const TLS_ARRAY_OFFSET = 0x2c;
+
 const IMAGE_SCN_CNT_CODE = 0x00000020;
 const IMAGE_SCN_CNT_UNINITIALIZED_DATA = 0x00000080;
 const IMAGE_SCN_LNK_COMDAT = 0x00001000;
@@ -191,9 +197,15 @@ export class CoffObject {
           while (n > 0 && bytes[n - 1] === 0xcc) n--;
           bytes = bytes.subarray(0, n);
         }
-        const relocs = sec.relocs
+        let relocs = sec.relocs
           .filter((r) => r.offset >= s.value && r.offset < s.value + bytes.length)
           .map((r) => ({ offset: r.offset - s.value, type: r.type, ...relocInfo(this.machine, r.type), symbol: this.symbols[r.symbolIndex] }));
+        const isTlsArray = (r) => !this.is64 && r.kind === 'abs' && r.symbol?.section === 0 && r.symbol.name === TLS_ARRAY;
+        if (relocs.some(isTlsArray)) {
+          bytes = Buffer.from(bytes);
+          for (const r of relocs) if (isTlsArray(r)) bytes.writeUInt32LE((bytes.readUInt32LE(r.offset) + TLS_ARRAY_OFFSET) >>> 0, r.offset);
+          relocs = relocs.filter((r) => !isTlsArray(r));
+        }
         // Defined once for the whole link: outside any COMDAT, or in a NODUPLICATES one. A second
         // definition of such a name in another object fails the link (LNK2005).
         const unique = !sec.isComdat || sec.selection === IMAGE_COMDAT_SELECT_NODUPLICATES;

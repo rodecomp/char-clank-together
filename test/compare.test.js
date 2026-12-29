@@ -234,6 +234,23 @@ test('with a relocation table, an absolute pointer it does not mark is a mismatc
   assert.equal(fn.relocations[0].reason, 'original has no absolute pointer at this offset');
 });
 
+test('the TEB offset behind __tls_array is a constant, not a pointer that needs a base relocation', () => {
+  const code = Buffer.from('64a100000000c3', 'hex'); // mov eax, fs:[__tls_array]; ret
+  const obj = new CoffObject(buildCoff({
+    sections: [{ name: '.text', data: code, relocs: [{ offset: 2, symbolIndex: 1, type: 6 }] }],
+    symbols: [{ name: '_f', section: 1, type: 0x20 }, { name: '__tls_array', section: 0 }],
+  }));
+  const status = (field) => {
+    const text = Buffer.alloc(0x20, 0xcc);
+    code.copy(text);
+    text.writeUInt32LE(field, 2);
+    const pe = new PEImage(buildPe({ sections: [{ name: '.text', rva: 0x1000, data: text }], baseRelocs: [FN_ADDR + 0x10] }));
+    return compareFunction({ fn: obj.functions()[0], addr: FN_ADDR, origSize: code.length, pe, resolve: () => null, symbols: new Map() }).status;
+  };
+  assert.equal(status(0x2c), STATUS.EXACT);
+  assert.equal(status(0x30), STATUS.MISMATCH, 'another TEB field is different code');
+});
+
 test('effectiveHash ignores the per-unit tags MSVC gives anonymous namespaces and lambda closures', () => {
   // Unknown references hash by name; editing the unit rewrites these hex tags without changing code.
   const hash = (globalName) => run({ nameIndex: new Map([['?Callee@@YAXXZ', 'fn_00002']]), globalName }).fn.effectiveHash;
