@@ -1,5 +1,5 @@
 services:
   web:
-    image: rodecomp/server:eh-rename-ce30ade
+    image: rodecomp/server:batch-count-b19d382
   worker:
-    image: rodecomp/server:eh-rename-ce30ade
+    image: rodecomp/server:batch-count-b19d382
