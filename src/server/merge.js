@@ -341,13 +341,18 @@ export class Merger {
         this.store.run(`UPDATE attempts SET batch_id = ? WHERE id = ?`, home, failed.id);
         this.store.run(`UPDATE batches SET state = 'superseded' WHERE id = ?`, batch.id);
       }
-      this.store.run(`UPDATE batches SET state = 'open', result_json = json_remove(COALESCE(result_json, '{}'), '$.noSplit') WHERE id = ?`, home);
+      this.store.run(`UPDATE batches SET state = 'open', result_json = json_remove(COALESCE(result_json, '{}'), '$.noSplit', '$.splitFailure') WHERE id = ?`, home);
     });
     this.log.info(`batch ${batch.id}: ${failed.symbol_id} no longer passes on current main (${feedback.summary}); sent back, the rest merges without it`);
   }
 
-  undoSplit(parent, child, approved, reason) {
+  undoSplit(parent, child, approved, reason, compileErrors = []) {
     this.store.tx(() => {
+      // The author only sees the parent, and its own compile was clean: keep why the part failed.
+      if (compileErrors.length) {
+        const errors = compileErrors.slice(0, 5).map(({ file, log }) => ({ file, log: String(log ?? '').slice(0, 4000) }));
+        this.store.run(`UPDATE batches SET result_json = json_set(COALESCE(result_json, '{}'), '$.splitFailure', json(?)) WHERE id = ?`, JSON.stringify({ summary: reason, compileErrors: errors }), parent.id);
+      }
       for (const a of approved) {
         this.store.run(`UPDATE attempts SET batch_id = ?, state = 'approved' WHERE id = ?`, parent.id, a.id);
         this.store.run(`UPDATE tasks SET state = 'approved', updated_at = ? WHERE id = ?`, now(), a.task_id);
@@ -390,12 +395,12 @@ export class Merger {
         const parentIds = new Set(batchAttempts(this.store, split.parent.id).map((a) => a.symbol_id));
         const foreign = (details?.feedback?.changedOutside ?? []).filter((o) => !parentIds.has(o.id));
         if (foreign.length) {
-          this.undoSplit(split.parent, batch, attempts, summary);
+          this.undoSplit(split.parent, batch, attempts, summary, details?.feedback?.compileErrors);
           returnBatch(this.store, split.parent.id, `${summary}; this cannot pass as a whole either: claim those functions or undo the changes, then resubmit`);
           this.log.info(`batch ${split.parent.id} returned: it changes functions outside the batch (${foreign.map((o) => o.id).join(', ')})`);
           return;
         }
-        this.undoSplit(split.parent, batch, attempts, summary);
+        this.undoSplit(split.parent, batch, attempts, summary, details?.feedback?.compileErrors);
         return;
       }
       this.store.run(`UPDATE batches SET result_json = json_set(COALESCE(result_json, '{}'), '$.mergeFailure', json(?)) WHERE id = ?`, JSON.stringify({ summary, ...details }), batch.id);

@@ -137,6 +137,27 @@ test('timed-out split child stays independently retryable without noSplit or bou
   assert.equal(f.store.get('SELECT state FROM batches WHERE id = 2').state, 'open');
 });
 
+test('a split part that does not compile leaves its compile errors on the parent batch', async (t) => {
+  const f = fixture(t);
+  f.store.run("UPDATE batches SET state = 'open' WHERE id = 1");
+  f.store.run("INSERT INTO batches (id,user_id,base_commit,files_json,state,result_json) VALUES (2,1,'head',?,'open','{\"splitFrom\":1}')", JSON.stringify(files));
+  f.store.run("UPDATE attempts SET batch_id = 2, state = 'approved'");
+  const check = analysis(false);
+  Object.assign(check.units[0], { bindings: {}, inferred: [] });
+  f.verifier.mergeCheck = async () => ({ check, changedHeaders: [] });
+  f.verifier.mainMoved = () => false;
+  f.verifier.inputsChanged = () => false;
+  f.verifier.evaluate = () => ({ state: 'needs_cleanup', feedback: { summary: 'compilation failed', compileErrors: [{ file: 'src/a.cpp', log: 'error C2259: abstract class' }] } });
+  f.merger.store.symbolMap = () => new Map();
+  f.merger.store.currentVersion = () => ({ id: 'v1' });
+  f.merger.store.getMeta = () => null;
+  await f.merger.merge(f.store.get('SELECT * FROM batches WHERE id = 2'));
+  const result = JSON.parse(f.batch().result_json);
+  assert.match(result.noSplit, /compilation failed/);
+  assert.deepEqual(result.splitFailure.compileErrors, [{ file: 'src/a.cpp', log: 'error C2259: abstract class' }]);
+  assert.equal(f.store.get('SELECT batch_id FROM attempts WHERE id = 1').batch_id, 1);
+});
+
 test('maintenance timeout queues work and baseline failure cannot appear as changed source', async (t) => {
   const f = fixture(t);
   f.store.run("UPDATE batches SET kind = 'maintenance' WHERE id = 1");

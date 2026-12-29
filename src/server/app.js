@@ -778,6 +778,7 @@ export function createApp(ctx) {
       files: Object.keys(JSON.parse(b.files_json)),
       returned: result.returned ?? null,
       mergeFailure: result.mergeFailure ?? null,
+      splitFailure: result.splitFailure ?? null,
       changedHeaders: result.changedHeaders ?? [],
       changedOutside: result.outside ?? [],
       functions: attempts.map((a) => {
