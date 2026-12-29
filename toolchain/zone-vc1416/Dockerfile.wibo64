@@ -1,0 +1,19 @@
+# VS2017 15.9 (cl 19.16.27054) with SDK 10.0.19041 under wibo64: zonedecomp's default compiler.
+# wibo32 is that project's loader for 32-bit programs; decompals/wibo crashes on 196 of the 577 units.
+# The Microsoft compiler is not redistributable: the build context holds this folder's
+# env-wibo64.sh and kit/, the unpacked toolchain (VC/ and "Program Files/").
+# Build: docker build -f Dockerfile.wibo64 -t rodecomp/compiler:zone-vc1416-wibo64 <context>
+# server.json runners["zone-vc1416"]: "wine": "wibo32", toolchainRoot "Z:\\opt\\toolchain".
+FROM debian:13-slim AS wibo
+RUN apt-get update && apt-get install -y --no-install-recommends gcc make libc6-dev git curl ca-certificates
+WORKDIR /src
+RUN git init -q . && git fetch -q --depth 1 https://github.com/rofl0r/wibo64.git e61b4f28aff93120eadb19f36de4af411aef0244 && git checkout -q FETCH_HEAD \
+ && make -j6 WIBO_ENABLE_WINE_DLLS=1 wibo32
+
+FROM debian:13-slim
+COPY --from=wibo /src/wibo32 /usr/local/bin/wibo32
+COPY kit /opt/toolchain
+COPY env-wibo64.sh /opt/td/env.sh
+RUN chmod -R a+rX /opt/toolchain /opt/td/env.sh
+USER 1000
+WORKDIR /job

@@ -8,14 +8,15 @@
     "file": "/var/lib/clank-accounts/accounts.sqlite",
     "site": "zonedecomp-0323"
   },
-  "verifyConcurrency": 1,
+  "verifyConcurrency": 2,
   "peerReviewFirstAt": 500,
   "remoteChecks": false,
   "buildTimeoutMs": 300000,
   "runners": {
     "zone-vc1416": {
       "type": "docker",
-      "image": "rodecomp/compiler:zone-vc1416-wine",
+      "image": "rodecomp/compiler:zone-vc1416-wibo64",
+      "wine": "wibo32",
       "toolchainRoot": "Z:\\opt\\toolchain",
       "jobVolume": "zonedecomp_data_0323",
       "jobVolumeRoot": "/var/lib/docker/volumes/zonedecomp_data_0323/_data",
