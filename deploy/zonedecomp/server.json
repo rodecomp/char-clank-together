@@ -34,6 +34,8 @@
   "ghidraJavaHome": "/opt/java/openjdk",
   "ghidraMaxMem": "4G",
   "submitsPerHour": 300,
+  "maxLeasedTasks": 70,
+  "maxQueuedBatches": 70,
   "leaseMinutes": 30,
   "distributeToolchain": true,
   "requireCurrentTarget": true,
