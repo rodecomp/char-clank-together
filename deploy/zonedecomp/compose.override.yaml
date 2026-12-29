@@ -2,4 +2,4 @@ services:
   web:
     image: zonedecomp/server:eh-depth-b2a6d05
   worker:
-    image: zonedecomp/server:listings-37365e5
+    image: zonedecomp/server:disk-full-d5af019
