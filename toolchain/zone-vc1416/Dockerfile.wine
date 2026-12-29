@@ -1,0 +1,10 @@
+# VS2017 15.9 (cl 19.16.27054) with SDK 10.0.19041 under Wine: zonedecomp's default compiler.
+# Not wibo: this cl.exe crashes under it on a third of zonedecomp's units (196 of 577).
+# Build: docker build -f Dockerfile.wine -t rodecomp/compiler:zone-vc1416-wine <this folder>
+FROM rodecomp/compiler:vc1416-wibo
+USER root
+RUN rm -rf /opt/toolchain && mv /opt/vc1416 /opt/toolchain
+COPY env.sh /opt/td/env.sh
+RUN chmod -R a+rX /opt/toolchain /opt/td/env.sh
+USER 1000
+WORKDIR /job
