@@ -272,6 +272,8 @@ export class Verifier {
       );
       this.store.run('UPDATE attempts SET batch_id = ? WHERE id = ?', Number(b.lastInsertRowid), a.id);
     }
+    // Units a stopped worker still owed a second measurement (remeasureUnresolved).
+    this.owedUnits = new Set(this.store.all(`SELECT DISTINCT file FROM func_status WHERE status = 'match_unresolved' AND file IS NOT NULL`).map((r) => r.file));
     this.timer = setInterval(() => { try { this.pump(); } catch (e) { console.error(`verify pump: ${e.message}`); } }, 2000);
     this.pump();
   }
@@ -439,7 +441,10 @@ export class Verifier {
         return row;
       });
       if (!b) {
-        if (!this.running && !this.merger?.busy && !this.checks?.running) this.refreshCorrectedSize();
+        if (!this.running && !this.merger?.busy && !this.checks?.running) {
+          if (this.owedUnits?.size) this.remeasureOwed();
+          else this.refreshCorrectedSize();
+        }
         return;
       }
       this.running++;
@@ -902,13 +907,30 @@ export class Verifier {
    * main, compiled again, resolves every reference (and can then prove EH handlers whose metadata
    * reaches those symbols). Measures the units that recorded such functions once more, and those
    * with a mismatch whose references became known the same way (compare.js namesReferences).
+   * When main moves meanwhile the result is discarded: those units stay owed, and are measured with
+   * the next merge's or once the lanes are idle.
    */
   async remeasureUnresolved(check, jobName) {
-    const units = [...new Set(check.units.flatMap((u) => (u.compiled && u.functions.some((f) => f.status === STATUS.UNRESOLVED || f.namesReferences) ? [u.file] : [])))];
-    return units.length ? this.remeasure(units, `remeasure-${jobName}`) : 0;
+    const units = [...new Set([
+      ...check.units.flatMap((u) => (u.compiled && u.functions.some((f) => f.status === STATUS.UNRESOLVED || f.namesReferences) ? [u.file] : [])),
+      ...(this.owedUnits ?? []),
+    ])];
+    this.owedUnits = new Set();
+    if (!units.length) return 0;
+    const changed = await this.remeasure(units, `remeasure-${jobName}`);
+    if (changed == null) for (const u of units) this.owedUnits.add(u);
+    return changed ?? 0;
   }
 
-  /** Compiles `units` as main has them (once per main commit) and records what they build. */
+  remeasureOwed() {
+    this.running++;
+    this.remeasureUnresolved({ units: [] }, 'owed')
+      .catch((e) => this.log.error(`remeasuring owed units: ${e.message}`))
+      .finally(() => { this.running--; });
+  }
+
+  /** Compiles `units` as main has them (once per main commit) and records what they build.
+   * Null when main or the comparison inputs changed meanwhile: nothing was recorded. */
   async remeasure(files, jobName) {
     const head = this.repo.head();
     const version = this.store.currentVersion().id;
@@ -918,7 +940,7 @@ export class Verifier {
     if (!units.length) return 0;
     const { check: main, rec, cacheSnapshot } = await this.check({}, jobName, { onlyUnits: units, lint: false });
     if (main.units.some((u) => !u.compiled || u.timedOut)) throw new BuildRetryError(main, 'baseline');
-    if (this.repo.head() !== head || this.store.currentVersion().id !== version || this.inputsChanged(main, cacheSnapshot, {})) return 0;
+    if (this.repo.head() !== head || this.store.currentVersion().id !== version || this.inputsChanged(main, cacheSnapshot, {})) return null;
     const compiled = new Set(main.units.filter((u) => u.compiled).map((u) => u.file));
     const addressOf = boundAddresses(main, this.store.symbolMap(version));
     const hardConflicts = hardReferenceConflicts(rec);
