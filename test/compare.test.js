@@ -774,6 +774,21 @@ test('a function inlining code of the annotated file does not take its annotatio
   assert.equal(byAnn.size, 0);
 });
 
+test('a function its own unit annotates names its references when a #line hides the annotation', () => {
+  const f = fixture();
+  const name = '?Update@Player@@QAEXXZ';
+  const syms = symbols();
+  syms.get('fn_00001').decorated = name;
+  const compare = (annotatedIn) => compareObject({
+    obj: new CoffObject(f.obj), listing: parseListing(f.listing), file: FILE, symbols: syms, nameIndex: new Map([[name, 'fn_00001']]), pe: new PEImage(f.pe),
+    annotations: parseAnnotations('\n'.repeat(40) + f.source, annotatedIn).annotations,
+  });
+  const own = compare(FILE);
+  assert.equal(own.functions.find((x) => x.id === 'fn_00001').implicit, true, 'found by name, not by line');
+  assert.ok(own.inferred.some((x) => x.symbol === '?Callee@@YAXXZ' && x.addr === CALLEE_ADDR));
+  assert.deepEqual(compare('src/player.h').inferred, [], "a copy of another file's function names nothing");
+});
+
 test('an inline function the unit does not emit leaves its ID to no neighbour', () => {
   const header = 'src/vars.h';
   const { annotations } = parseAnnotations(['class MaxVar', '{', '\t// FUNCTION: fn_00001', '\t~MaxVar() {}', '\tint operator()() const { return m_Max; }', '};', ''].join('\n'), header);

@@ -291,11 +291,14 @@ export function compareObject({ obj, listing, file, annotations, symbols, nameIn
     // from the annotated code. A function no file annotates has no other source for them; which unit's
     // copy the linker keeps is known later, so its names travel with it (reconcile.js).
     const unannotatedCopy = implicit.has(a) && byName.includes(a);
-    if (!implicit.has(a) || a.onlyCopy) inferred.push(...r.inferred);
+    // This unit's own annotation can miss its function (a #line moves the lines the compiler
+    // reports); found by name, it is still the annotated code.
+    const ownCode = !implicit.has(a) || (!unannotatedCopy && a.file === file);
+    if (ownCode || a.onlyCopy) inferred.push(...r.inferred);
     const names = unannotatedCopy && !a.onlyCopy && r.inferred.length ? dedupeInferred(r.inferred) : null;
     // A mismatch that names what it references (onlySwappedAddends) is measured again once the
     // names are stored, like a match_unresolved function (verify.js remeasureUnresolved).
-    const namesReferences = r.status === STATUS.MISMATCH && r.inferred.length > 0 && (!implicit.has(a) || unannotatedCopy);
+    const namesReferences = r.status === STATUS.MISMATCH && r.inferred.length > 0 && (ownCode || unannotatedCopy);
     delete r.inferred;
     const deletingDestructor = /^\?\?1/.test(symbol) && isDeletingDestructor(pe, sym.addr, sym.size);
     // Names without an ID that the reached pieces refer to are claims like the function's own.
