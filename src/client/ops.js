@@ -16,6 +16,8 @@ import { fillPlaceholders, resolveCompileRunner, run, unitPrelude } from '../sha
 import { rememberServer } from './update.js';
 import { extractTarGz } from '../shared/tar.js';
 import { functionRegions } from '../server/split.js';
+import { undefinedDeclarations } from '../server/undefined.js';
+import { isPinnedVendored } from '../shared/freetext.js';
 
 export function api(ws) {
   return new Api(ws.config.server, ws.config.token);
@@ -320,7 +322,32 @@ export async function check(ws, files, { wait = true, includers = false, strict 
     selfcheck,
   });
   const rec = reconcile(result, ws.symbols, ws.pe);
-  return markCopies(summarizeCheck(result, rec, new Set(targets)), ws.symbols);
+  const summary = markCopies(summarizeCheck(result, rec, new Set(targets)), ws.symbols);
+  const missing = undefinedFunctions(ws, targets);
+  return missing.length ? { ...summary, undefinedFunctions: missing } : summary;
+}
+
+/**
+ * Functions `targets` newly declare that nothing defines: they compile, but the server refuses the
+ * submission for them (Verifier.undefinedGate, the same rule against HEAD and the symbol snapshot).
+ */
+export function undefinedFunctions(ws, targets) {
+  const present = targets.filter((f) => /\.(c|cc|cpp|cxx|h|hpp|inl)$/i.test(f) && fs.existsSync(path.join(ws.dir, f)));
+  const vendored = ws.project.vendored;
+  const files = Object.fromEntries(Object.entries(readFiles(ws, present)).filter(([f, text]) => !isPinnedVendored(f, text, vendored)));
+  const known = (name) => {
+    if (ws.symbols.has(name)) return true;
+    for (const s of ws.symbols.values()) if (s.name === name || s.name?.endsWith(`::${name}`)) return true;
+    return false;
+  };
+  const existsElsewhere = (name) => {
+    try {
+      return !!ws.git('grep', '-l', '-w', '-F', '-e', name, 'HEAD', '--', '.', ...present.map((f) => `:(exclude)${f}`));
+    } catch {
+      return false; // git grep exits 1 when nothing matches
+    }
+  };
+  return undefinedDeclarations(files, { before: (f) => ws.show(f), existsElsewhere, known });
 }
 
 /** A detached worktree at HEAD under .td/, updated on each use. */

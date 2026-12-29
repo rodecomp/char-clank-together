@@ -90,6 +90,7 @@ const print = (x) => console.log(typeof x === 'string' ? x : JSON.stringify(x, n
 
 function printCheck(r) {
   for (const e of r.annotationErrors) console.log(`annotation: ${e.file}:${e.line} ${e.message}`);
+  if (r.undefinedFunctions?.length) console.log(`the server will refuse this: declares functions that are defined nowhere: ${r.undefinedFunctions.join(', ')}. Call the real function of the original (td symbol, td symbol new) and port it too, or write the logic inline`);
   for (const u of r.units) {
     console.log(`\n${u.file}: ${u.compiled ? 'compiled' : 'FAILED'}`);
     if (!u.compiled) console.log(u.log);
