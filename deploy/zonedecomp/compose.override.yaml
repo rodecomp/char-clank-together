@@ -1,5 +1,5 @@
 services:
   web:
-    image: zonedecomp/server:guide-422012f
+    image: zonedecomp/server:eh-names-0366a80
   worker:
-    image: zonedecomp/server:malloca-0be92da
+    image: zonedecomp/server:eh-names-0366a80
