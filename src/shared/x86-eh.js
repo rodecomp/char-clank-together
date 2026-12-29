@@ -108,8 +108,8 @@ export function compareX86Handler({ obj, functions, pe, known, sameCopy }, owner
     const key = `${sym.index}:${addr}:${parent.section}:${parent.offset}:${parentAddr}`;
     if (active.has(sym.index) && active.get(sym.index) !== key) return unknown();
     if (seen.has(key)) return seen.get(key);
-    // Nested map<..., map<..., list<...>>> cleanups alone reach 18 code/handler/funclet frames.
-    if (depth > 32 || fn.bytes.length > 65536) return unknown();
+    // A map<..., map<..., map<...>>> cleanup goes past 32 code/handler/funclet frames; accounting() bounds the walk.
+    if (depth > 64 || fn.bytes.length > 65536) return unknown();
     accounting(fn.bytes.length);
     active.set(sym.index, key);
     seen.set(key, checked);
