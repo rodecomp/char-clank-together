@@ -1,0 +1,14 @@
+# VS2012 Update 5 (cl 17.00.61030, c1xx/c2 17.00.61219) plus Windows SDK 7.1A under wibo:
+# the default compiler of chardecomp.
+# The Microsoft compiler is NOT redistributable: the build context holds the packed kit,
+# toolchain.tar.gz, whose top directory "toolchain/" contains VC/ and WinSDK/.
+#
+# Build:  docker build -f Dockerfile.wibo -t rodecomp/compiler:vc110-wibo <dir with toolchain.tar.gz and env.sh>
+FROM rodecomp/compiler:v142-wibo-glibc
+USER root
+RUN rm -rf /opt/toolchain
+ADD toolchain.tar.gz /opt/
+COPY env.sh /opt/td/env.sh
+RUN chmod -R a+rX /opt/toolchain /opt/td/env.sh
+USER 1000
+WORKDIR /job

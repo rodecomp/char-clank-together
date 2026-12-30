@@ -1,0 +1,5 @@
+services:
+  web:
+    image: chardecomp/server:project-names-44336e0
+  worker:
+    image: chardecomp/server:project-names-44336e0
