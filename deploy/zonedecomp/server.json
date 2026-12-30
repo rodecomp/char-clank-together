@@ -15,7 +15,7 @@
   "runners": {
     "zone-vc1416": {
       "type": "docker",
-      "image": "rodecomp/compiler:zone-vc1416-wibo64",
+      "image": "rodecomp/compiler:zone-vc1416-27030-wibo64",
       "wine": "wibo32",
       "toolchainRoot": "Z:\\opt\\toolchain",
       "jobVolume": "zonedecomp_data_0323",
