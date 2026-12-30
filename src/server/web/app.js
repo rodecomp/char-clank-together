@@ -2146,6 +2146,7 @@ api('/api/info')
       $('target').hidden = false;
     }
     $('mcp-name').textContent = info.mcpName;
+    for (const s of document.querySelectorAll('[data-project]')) s.textContent = info.project;
     if (info.gitWeb) $('source-link').href = info.gitWeb;
     $('clone-cmd').textContent = `git clone ${info.git}`;
   })
