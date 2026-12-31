@@ -1,5 +1,5 @@
 services:
   web:
-    image: chardecomp/server:matched-tasks-b4e373f
+    image: chardecomp/server:linked-status-f7ccec2
   worker:
-    image: chardecomp/server:matched-tasks-b4e373f
+    image: chardecomp/server:linked-status-f7ccec2
