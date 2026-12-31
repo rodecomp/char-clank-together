@@ -1,5 +1,5 @@
 services:
   web:
-    image: chardecomp/server:project-names-44336e0
+    image: chardecomp/server:config-reshape-909b601
   worker:
-    image: chardecomp/server:project-names-44336e0
+    image: chardecomp/server:config-reshape-909b601
