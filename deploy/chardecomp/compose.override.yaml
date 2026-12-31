@@ -1,5 +1,5 @@
 services:
   web:
-    image: chardecomp/server:config-reshape-909b601
+    image: chardecomp/server:compile-cache-5b3e9c8
   worker:
-    image: chardecomp/server:config-reshape-909b601
+    image: chardecomp/server:compile-cache-5b3e9c8
