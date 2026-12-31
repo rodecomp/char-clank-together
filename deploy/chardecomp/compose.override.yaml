@@ -1,5 +1,5 @@
 services:
   web:
-    image: chardecomp/server:compile-cache-5b3e9c8
+    image: chardecomp/server:matched-tasks-b4e373f
   worker:
-    image: chardecomp/server:compile-cache-5b3e9c8
+    image: chardecomp/server:matched-tasks-b4e373f
