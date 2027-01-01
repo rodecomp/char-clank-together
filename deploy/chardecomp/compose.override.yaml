@@ -1,5 +1,5 @@
 services:
   web:
-    image: chardecomp/server:placeholder-paths-17499f6
+    image: chardecomp/server:winsock-import-5e8d18c
   worker:
-    image: chardecomp/server:placeholder-paths-17499f6
+    image: chardecomp/server:winsock-import-5e8d18c
